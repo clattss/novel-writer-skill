@@ -1,0 +1,21 @@
+# Ignore all personal novel work cards (keep ONLY the blank template!)
+works/*
+!works/_TEMPLATE.md
+
+# Ignore unpacked runtime slots and local workflow files
+.runtime/
+workflows/*.local.json
+
+# Extra safety net: never leak private novel files into the public repo
+*罚界*
+*决策记录*
+*第*章*
+*间章*
+*圣诞特别篇*
+*番外*
+
+# Python & OS clutter
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

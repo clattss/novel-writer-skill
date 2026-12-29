@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovelFlow · 小说卡片与工作流调试台</title>
+  <style>
+    :root {
+      --bg: #111317;
+      --surface: #181b21;
+      --surface-2: #20242c;
+      --border: #2c323e;
+      --text: #e6eaf2;
+      --muted: #8f99ad;
+      --primary: #14b8a6;
+      --primary-fg: #041f1c;
+      --c-style: #10b981;
+      --c-fw: #f59e0b;
+      --c-char: #38bdf8;
+      --c-slot: #fb7185;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: light) {
+      :root.auto-theme {
+        --bg: #f5f7fa;
+        --surface: #ffffff;
+        --surface-2: #eef1f6;
+        --border: #d8dee9;
+        --text: #161b26;
+        --muted: #5c667a;
+        --primary: #0d9488;
+        --primary-fg: #ffffff;
+        --c-style: #059669;
+        --c-fw: #d97706;
+        --c-char: #0284c7;
+        --c-slot: #e11d48;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 10px 14px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+    .brand-dot { width: 9px; height: 9px; border-radius: 99px; background: var(--primary); }
+    .brand-sub { font-weight: 500; font-size: 12px; color: var(--muted); }
+    .top-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 11px; border-radius: 7px; font-size: 12px; font-weight: 600;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-sm { padding: 4px 8px; font-size: 12px; }
+
+    .tabs {
+      display: flex; gap: 4px; padding: 8px 14px 0;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      overflow-x: auto; white-space: nowrap;
+    }
+    .tab {
+      padding: 8px 14px; border: none; background: transparent; color: var(--muted);
+      font-size: 13px; font-weight: 600; border-bottom: 2px solid transparent;
+    }
+    .tab.active { color: var(--text); border-bottom-color: var(--primary); }
+
+    .container { max-width: 1180px; margin: 0 auto; padding: 14px; }
+    .hidden { display: none !important; }
+
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .chips { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
+    .chip {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      white-space: nowrap;
+    }
+    .chip.active { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+
+    .input {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 10px; font-size: 13px; outline: none;
+    }
+    .input:focus { border-color: var(--primary); }
+
+    .act-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 9px 12px; margin-bottom: 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      font-size: 12px;
+    }
+
+    .grid {
+      display: grid; gap: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    }
+    .lora-card {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 12px; border-radius: var(--radius);
+      background: var(--surface); border: 1px solid var(--border);
+      transition: border-color 0.15s, transform 0.12s;
+    }
+    .lora-card.mounted { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+    }
+    .b-style { background: rgba(16,185,129,0.16); color: var(--c-style); }
+    .b-framework { background: rgba(245,158,11,0.16); color: var(--c-fw); }
+    .b-character { background: rgba(56,189,248,0.16); color: var(--c-char); }
+    .b-slot { background: rgba(251,113,133,0.16); color: var(--c-slot); }
+
+    .card-title { font-weight: 700; font-size: 14px; margin-top: 3px; }
+    .card-meta { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+    .card-desc {
+      font-size: 12px; color: var(--muted);
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+      min-height: 50px;
+    }
+    .weight-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .weight-row input[type="range"] { flex: 1; accent-color: var(--primary); }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+
+    /* Workflow canvas */
+    .wf-wrap { display: grid; gap: 14px; grid-template-columns: 1fr; }
+    @media (min-width: 920px) { .wf-wrap { grid-template-columns: 1.2fr 1fr; align-items: start; } }
+    .node {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .node-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .connector { text-align: center; color: var(--muted); font-size: 13px; line-height: 1; padding: 2px 0; font-family: ui-monospace, monospace; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 8px; border-radius: 6px; font-size: 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .pill.on { border-color: var(--primary); color: var(--text); }
+    .pill.off { opacity: 0.45; }
+
+    .code-box {
+      width: 100%; min-height: 260px; max-height: 460px; overflow: auto;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* Unpacker */
+    .slot-grid { display: grid; gap: 10px; grid-template-columns: 1fr; }
+    @media (min-width: 760px) { .slot-grid { grid-template-columns: 1fr 1fr; } }
+    .slot-box textarea { width: 100%; min-height: 140px; resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.62);
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal {
+      width: 100%; max-width: 680px; max-height: 88vh; overflow: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .toast {
+      position: fixed; bottom: 16px; right: 16px; z-index: 60;
+      padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      background: var(--primary); color: var(--primary-fg);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>NovelFlow</span>
+      <span class="brand-sub" id="modeBadge">离线浏览器模式</span>
+    </div>
+    <div class="top-actions">
+      <label class="btn">
+        导入大卡 .md
+        <input type="file" id="importCardFile" accept=".md,.txt" class="hidden" />
+      </label>
+      <button class="btn" id="btnExportWork">导出大卡 .md</button>
+      <button class="btn btn-primary" id="btnNewCard">+ 新建卡片</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="library">卡片库 (LoRA Manager)</button>
+    <button class="tab" data-tab="workflow">章节工作流 (Workflow)</button>
+    <button class="tab" data-tab="unpacker">大卡拆槽 (Work Card)</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: LoRA Card Library -->
+    <section id="tab-library">
+      <div class="act-bar">
+        <span style="color:var(--muted)">当前装配目标：</span>
+        <select id="activeActSelect" class="input" style="padding:4px 8px;font-size:12px;"></select>
+        <span style="color:var(--muted)" id="mountedSummary"></span>
+      </div>
+
+      <div class="toolbar">
+        <div class="chips" id="catChips">
+          <button class="chip active" data-cat="all">全部</button>
+          <button class="chip" data-cat="style">文风卡 Style</button>
+          <button class="chip" data-cat="framework">情节框架 Framework</button>
+          <button class="chip" data-cat="character">人物卡 Character</button>
+          <button class="chip" data-cat="slot">作品槽 Slot</button>
+        </div>
+        <input id="searchInput" class="input" placeholder="搜索卡片名称、标签或内容..." style="min-width:210px;flex:1;max-width:320px;" />
+      </div>
+
+      <div class="grid" id="cardGrid"></div>
+    </section>
+
+    <!-- TAB 2: Chapter Workflow -->
+    <section id="tab-workflow" class="hidden">
+      <div class="wf-wrap">
+        <div>
+          <div class="node">
+            <div class="node-head">
+              <div>
+                <span class="badge b-slot">BASE CHECKPOINT</span>
+                <div class="card-title" id="wfWorkTitle">当前作品大卡：示例模板</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <input id="chapterTitleInput" class="input" value="第 X 章：待定" style="width:150px;padding:4px 8px;font-size:12px;" />
+                <button class="btn btn-primary btn-sm" id="btnAddAct">+ 加一幕</button>
+              </div>
+            </div>
+            <div class="card-meta">全局硬底线始终生效：现代直白用词 · 禁第几章 · 禁大纲直出 · 三重IF与留白IF</div>
+          </div>
+
+          <div id="actsList"></div>
+        </div>
+
+        <div class="node" style="position:sticky;top:110px;">
+          <div class="node-head">
+            <div>
+              <span class="badge b-framework">OUTPUT · AGENT PROMPT</span>
+              <div class="card-title">一键装配输出（人类与 Agent 共用）</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" id="btnExportWf">导出JSON</button>
+              <button class="btn btn-primary btn-sm" id="btnCopyPrompt">复制装配包</button>
+            </div>
+          </div>
+          <div class="card-meta" id="cliPreview"></div>
+          <pre class="code-box" id="promptOutput"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Master Work Card Unpacker -->
+    <section id="tab-unpacker" class="hidden">
+      <div class="node" style="margin-bottom:12px;">
+        <div class="node-head">
+          <div>
+            <span class="badge b-slot">SINGLE-FILE MASTER CARD</span>
+            <div class="card-title">单文件作品大卡自动拆槽器</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" id="btnRunUnpack">自动拆卡入槽</button>
+            <button class="btn btn-sm" id="btnPackDownload">反向打包导出 .md</button>
+          </div>
+        </div>
+        <div class="card-meta">把整张包含 &lt;!-- @SLOT:META --&gt; 等标签的作品大卡粘贴或上传，自动拆成 6 个槽位 + 独立人物小卡。</div>
+        <textarea id="rawMasterInput" class="input" style="width:100%;min-height:130px;font-family:ui-monospace,monospace;font-size:12px;" placeholder="粘贴或点击顶部“导入大卡 .md”上传你的单文件作品大卡..."></textarea>
+      </div>
+      <div class="slot-grid" id="slotsEditorGrid"></div>
+    </section>
+  </main>
+
+  <!-- Card Editor Modal -->
+  <div id="editorModal" class="modal-bg hidden">
+    <div class="modal">
+      <div class="node-head">
+        <div class="card-title" id="modalHeading">编辑卡片</div>
+        <button class="btn btn-sm" id="btnCloseModal">关闭</button>
+      </div>
+      <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr;">
+        <label style="font-size:12px;color:var(--muted);">卡片类别
+          <select id="edCat" class="input" style="width:100%;margin-top:4px;">
+            <option value="style">文风卡 (Style)</option>
+            <option value="framework">情节框架 (Framework)</option>
+            <option value="character">人物卡 (Character)</option>
+            <option value="slot">作品槽 (Slot)</option>
+          </select>
+        </label>
+        <label style="font-size:12px;color:var(--muted);">卡片 ID (英文/简名)
+          <input id="edId" class="input" style="width:100%;margin-top:4px;" />
+        </label>
+      </div>
+      <label style="font-size:12px;color:var(--muted);">卡片标题
+        <input id="edTitle" class="input" style="width:100%;margin-top:4px;" />
+      </label>
+      <label style="font-size:12px;color:var(--muted);">触发标签 / 适用场景
+        <input id="edTrigger" class="input" style="width:100%;margin-top:4px;" />
+      </label>
+      <label style="font-size:12px;color:var(--muted);">卡片正文（Markdown 规则与原文切片）
+        <textarea id="edContent" class="input" style="width:100%;min-height:220px;margin-top:4px;font-family:ui-monospace,monospace;font-size:12px;"></textarea>
+      </label>
+      <div style="display:flex;justify-content:space-between;gap:8px;">
+        <button class="btn btn-sm" id="btnDeleteCard" style="color:var(--c-slot);">删除卡片</button>
+        <button class="btn btn-primary btn-sm" id="btnSaveCard">保存卡片</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const SLOT_NAMES = ["META", "TIMELINE", "WORLD", "CHARACTERS", "ANCHORS", "ROADMAP"];
+    const SLOT_LABELS = {
+      META: "作品总纲与红线",
+      TIMELINE: "剧情脉络与进度",
+      WORLD: "世界观与后台暗设",
+      CHARACTERS: "人物规律与留白",
+      ANCHORS: "原文切片与私有禁词",
+      ROADMAP: "后续推进路线"
+    };
+
+    const DEFAULT_MASTER_CARD = `# 《示例作品》单文件作品大卡
+
+<!-- @SLOT:META -->
+## 作品基本信息
+- **作品名**：《示例作品》
+- **主视角**：第一人称冷静观察 + 必要时极简第三人称
+- **红线**：严禁出现“第几章”；严禁大纲直出。
+
+<!-- @SLOT:TIMELINE -->
+## 当前进度
+- 第一章：完成开篇立人设与日常切入。
+
+<!-- @SLOT:WORLD -->
+## 世界观规则
+- 明面规则：现代都市背景下的异常现象。
+- 后台暗设：仅作逻辑底座，严禁正文提前剧透。
+
+<!-- @SLOT:CHARACTERS -->
+## 人物档案
+
+### 主角（示例）
+- 务实、不善长篇辩论、由外而内观察环境。
+- 说话简短直接，不做无意义的情节汇报。
+
+### 配角A（示例）
+- 寡言克制，靠行动与极简台词立住形象。
+- 未详谈之过往保持留白。
+
+<!-- @SLOT:ANCHORS -->
+## 本书专属原文切片与禁词
+- 禁用古风怪词（如食盒）与 AI 旁白套话。
+
+<!-- @SLOT:ROADMAP -->
+## 下一章推进方向
+- 顺着当前伏笔自然推进，避免硬切转场。`;
+
+    const state = {
+      apiConnected: false,
+      workName: "示例作品",
+      chapterTitle: "第 X 章：新章节",
+      activeTab: "library",
+      filterCat: "all",
+      search: "",
+      activeActIndex: 0,
+      editingKey: null,
+      slots: {},
+      cards: [
+        { key: "style:daily-fast", cat: "style", id: "daily-fast", title: "日常快读", trigger: "【日常快读】第一人称推进 / 冷静观察", content: "1. 短句以静制动·截断翻篇（绝不顺同一动作拆短句）。\n2. 极简神态与微动作，适配快速阅读。\n3. 现代日常直白用词，极少比喻。" },
+        { key: "style:sensory-pain", cat: "style", id: "sensory-pain", title: "痛觉写实", trigger: "【痛觉写实】受创 / 物理与温度反馈", content: "1. 用声响、温度、摩擦与肌肉反馈替代空喊“好疼”。\n2. 独立短行拟声词控制节奏。\n3. 去矫情，不自我表扬硬扛。" },
+        { key: "style:consciousness", cat: "style", id: "consciousness", title: "意识流内省", trigger: "【意识流】深层动摇 / 梦境虚实", content: "1. 不复述近期刚演过的具体事件（防无病呻吟）。\n2. 保留未定前世留白，用碎片滚动直击内核。\n3. 少比喻，末尾极简短句翻篇。" },
+        { key: "style:third-person", cat: "style", id: "third-person", title: "第三人称客观", trigger: "【第三人称客观】配角镜头 / 暗线侧写", content: "1. 主语明晰，两三句客观交代实力差或原因，不啰嗦。\n2. 靠语气显关系，不贴标签。\n3. 幕后人物仅做外部侧写。" },
+        { key: "style:forum-street", cat: "style", id: "forum-street", title: "论坛与街头风貌", trigger: "【论坛与风貌】社群贴吧 / 都市转场", content: "1. 反乌托邦自然主义：畸形规则写得如常。\n2. 网友必须是思维正常的活人。\n3. 大景实景自然滑向人物。" },
+        { key: "framework:dialogue-if", cat: "framework", id: "dialogue-if", title: "发言三重IF + 留白IF", trigger: "【常驻必选】角色发言校验", content: "IF-1 当下场景即时触发？\nIF-2 符合性格逻辑与真实感受，正常人听得明白？\nIF-3 放回完整内核与经历仍像本人？\n未知角色未明说处一律留白或沿用前文规律。" },
+        { key: "framework:anti-ai-audit", cat: "framework", id: "anti-ai-audit", title: "出稿扫雷清单", trigger: "【出稿必查】禁怪词与AI腔", content: "禁古风怪词(食盒等)、禁AI旁白套话(我自己先觉得荒唐)、禁“第几章”、禁大纲直出、禁情节驱动假对话、禁冗余神态。" },
+        { key: "framework:multi-thread", cat: "framework", id: "multi-thread", title: "单章多线交错", trigger: "【结构框架】主线 + 情报 + 暗线", content: "单章实体新人物聚焦 1 人；老熟人可走语音/媒介纯声出场；新线用街头实景过渡；幕后暗线淡淡带过。" },
+        { key: "framework:world-immersion", cat: "framework", id: "world-immersion", title: "新地图风貌展开", trigger: "【结构框架】异世界/新城区沉浸", content: "由外而内感官切入 → 市井日常落地经济与风气 → 独立阵营视角 → 不给低需求主角硬塞宿命。" },
+        { key: "framework:friction-bond", cat: "framework", id: "friction-bond", title: "规则博弈推进情感", trigger: "【结构框架】日常冲突与留白张力", content: "基于真实规则产生摩擦，在具体博弈中双面显露人物特质，保留未解矛盾不强行温情收尾。" }
+      ],
+      acts: [
+        { id: "act-1", name: "第一幕", note: "在此填写本幕核心事件、转折或导演批注...", mounted: { "style:consciousness": 0.9, "framework:dialogue-if": 1.0, "framework:anti-ai-audit": 1.0, "slot:META": 1.0, "slot:ANCHORS": 1.0 } },
+        { id: "act-2", name: "第二幕", note: "日常推进与角色互动...", mounted: { "style:daily-fast": 0.9, "framework:dialogue-if": 1.0, "framework:anti-ai-audit": 1.0, "slot:TIMELINE": 1.0, "slot:ANCHORS": 1.0 } }
+      ]
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add("hidden"), 2200);
+    }
+
+    function parseMasterCard(md) {
+      const tagRe = /^\s*<!--\s*@SLOT:([A-Z0-9_]+)\s*-->\s*$/gm;
+      const matches = [...md.matchAll(tagRe)];
+      const slots = {};
+      if (matches.length) {
+        for (let i = 0; i < matches.length; i++) {
+          const name = matches[i][1].toUpperCase();
+          const start = matches[i].index + matches[i][0].length;
+          const end = i + 1 < matches.length ? matches[i + 1].index : md.length;
+          slots[name] = md.slice(start, end).trim();
+        }
+      } else {
+        slots.META = md.trim();
+      }
+      const h1 = md.match(/^#\s+(.+)$/m);
+      const workTitle = h1 ? h1[1].replace(/单文件作品大卡.*$/, "").trim() : "未命名作品";
+      return { workTitle, slots };
+    }
+
+    function extractCharacters(charMd) {
+      const re = /^###\s+(.+)$/gm;
+      const ms = [...(charMd || "").matchAll(re)];
+      return ms.map((m, i) => {
+        const title = m[1].trim();
+        const start = m.index;
+        const end = i + 1 < ms.length ? ms[i + 1].index : charMd.length;
+        const id = title.replace(/[^\w\u4e00-\u9fff-]+/g, "_");
+        return { key: `character:${id}`, cat: "character", id, title, trigger: "【人物卡】由大卡自动拆入", content: charMd.slice(start, end).trim() };
+      });
+    }
+
+    function applyUnpackedWork(md, silent = false) {
+      const { workTitle, slots } = parseMasterCard(md);
+      state.workName = workTitle;
+      state.slots = slots;
+      // Refresh slot cards and character cards
+      state.cards = state.cards.filter(c => c.cat !== "slot" && c.cat !== "character");
+      for (const name of SLOT_NAMES) {
+        if (slots[name]) {
+          state.cards.push({
+            key: `slot:${name}`, cat: "slot", id: name,
+            title: `${name} · ${SLOT_LABELS[name] || name}`,
+            trigger: `【作品槽】自动拆自 ${workTitle}`,
+            content: slots[name]
+          });
+        }
+      }
+      const chars = extractCharacters(slots.CHARACTERS || "");
+      state.cards.push(...chars);
+      document.getElementById("rawMasterInput").value = md;
+      document.getElementById("wfWorkTitle").textContent = `当前作品大卡：${workTitle}`;
+      renderAll();
+      if (!silent) toast(`拆卡完成：${Object.keys(slots).length} 个卡槽，${chars.length} 张人物卡`);
+    }
+
+    function packMasterCard() {
+      const parts = [`# ${state.workName} 单文件作品大卡`];
+      for (const name of SLOT_NAMES) {
+        const card = state.cards.find(c => c.key === `slot:${name}`);
+        const content = card ? card.content : (state.slots[name] || "");
+        if (content.trim()) {
+          parts.push(`<!-- @SLOT:${name} -->\n\n${content.trim()}`);
+        }
+      }
+      return parts.join("\n\n---\n\n") + "\n";
+    }
+
+    function downloadText(filename, text) {
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function renderLibrary() {
+      const sel = document.getElementById("activeActSelect");
+      sel.innerHTML = state.acts.map((a, i) => `<option value="${i}" ${i === state.activeActIndex ? "selected" : ""}>${a.name}</option>`).join("");
+      const act = state.acts[state.activeActIndex] || state.acts[0];
+      const mountedKeys = Object.keys(act.mounted || {});
+      document.getElementById("mountedSummary").textContent = `本幕已挂载 ${mountedKeys.length} 张卡片`;
+
+      const q = state.search.trim().toLowerCase();
+      const filtered = state.cards.filter(c => {
+        if (state.filterCat !== "all" && c.cat !== state.filterCat) return false;
+        if (q && !(c.title + c.trigger + c.content + c.id).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const grid = document.getElementById("cardGrid");
+      grid.innerHTML = filtered.map(c => {
+        const isMounted = act.mounted && c.key in act.mounted;
+        const weight = isMounted ? act.mounted[c.key] : 0.85;
+        const badgeClass = { style: "b-style", framework: "b-framework", character: "b-character", slot: "b-slot" }[c.cat];
+        const catName = { style: "STYLE LoRA", framework: "FRAMEWORK", character: "CHARACTER", slot: "WORK SLOT" }[c.cat];
+        const showWeight = c.cat === "style" || c.cat === "framework";
+        return `
+          <div class="lora-card ${isMounted ? "mounted" : ""}">
+            <div class="card-head">
+              <div>
+                <span class="badge ${badgeClass}">${catName}</span>
+                <div class="card-title">${escapeHtml(c.title)}</div>
+                <div class="card-meta">${escapeHtml(c.trigger)}</div>
+              </div>
+              <button class="btn btn-sm ${isMounted ? "btn-primary" : ""}" data-toggle="${c.key}">
+                ${isMounted ? "已启用" : "挂载"}
+              </button>
+            </div>
+            <div class="card-desc">${escapeHtml(c.content)}</div>
+            ${showWeight ? `
+              <div class="weight-row">
+                <span>强度</span>
+                <input type="range" min="0.2" max="1" step="0.05" value="${weight}" data-weight="${c.key}" ${isMounted ? "" : "disabled"} />
+                <span style="font-family:monospace;min-width:34px;text-align:right;">${Number(weight).toFixed(2)}</span>
+              </div>` : ""}
+            <div class="card-foot">
+              <span class="card-meta">${c.id}</span>
+              <button class="btn btn-sm" data-edit="${c.key}">编辑 / 查看</button>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function renderWorkflow() {
+      const list = document.getElementById("actsList");
+      list.innerHTML = state.acts.map((act, idx) => {
+        const pills = Object.entries(act.mounted || {}).map(([k, w]) => {
+          const card = state.cards.find(c => c.key === k);
+          if (!card) return "";
+          const wText = (card.cat === "style" || card.cat === "framework") ? ` · ${Number(w).toFixed(2)}` : "";
+          return `<span class="pill on">${escapeHtml(card.title)}${wText} <button data-unmount="${idx}|${k}" style="border:none;background:none;color:var(--muted);padding:0 2px;">×</button></span>`;
+        }).join("");
+        return `
+          <div class="connector">↓</div>
+          <div class="node">
+            <div class="node-head">
+              <div style="display:flex;align-items:center;gap:8px;flex:1;">
+                <span class="badge b-style">ACT ${idx + 1}</span>
+                <input class="input" data-act-name="${idx}" value="${escapeHtml(act.name)}" style="padding:3px 7px;font-size:13px;font-weight:700;width:130px;" />
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-sm" data-pick-act="${idx}">调本幕卡片</button>
+                ${state.acts.length > 1 ? `<button class="btn btn-sm" data-del-act="${idx}">删幕</button>` : ""}
+              </div>
+            </div>
+            <div class="pill-row">${pills || '<span class="card-meta">尚未挂载卡片，点右上角“调本幕卡片”挂载</span>'}</div>
+            <textarea class="input" data-act-note="${idx}" style="width:100%;min-height:66px;font-size:12px;" placeholder="写下本幕核心剧情简述或导演批注...">${escapeHtml(act.note)}</textarea>
+          </div>`;
+      }).join("");
+
+      buildPromptPreview();
+    }
+
+    function buildPromptPreview() {
+      const ch = document.getElementById("chapterTitleInput").value.trim() || "新章节";
+      const lines = [
+        `# Agent 章节装配指令 · ${state.workName} / ${ch}`,
+        `> 本装配包由 NovelFlow 可视化工作台生成，请严格按分幕加载对应卡片，绝不串味。`,
+        ``
+      ];
+      const act0 = state.acts[0] || { mounted: {} };
+      const stIds = Object.keys(act0.mounted).filter(k => k.startsWith("style:")).map(k => k.slice(6)).join(",") || "daily-fast";
+      const fwIds = Object.keys(act0.mounted).filter(k => k.startsWith("framework:")).map(k => k.slice(10)).join(",") || "dialogue-if,anti-ai-audit";
+      const slIds = Object.keys(act0.mounted).filter(k => k.startsWith("slot:")).map(k => k.slice(5)).join(",") || "META,TIMELINE,ANCHORS";
+      document.getElementById("cliPreview").textContent =
+        `CLI (第1幕): python3 scripts/slot_engine.py assemble --work ${state.workName} --slots ${slIds} --styles ${stIds} --frameworks ${fwIds}`;
+
+      state.acts.forEach((act, i) => {
+        lines.push(`## 【${act.name}】`);
+        if (act.note.trim()) lines.push(`- **本幕情节指引**：${act.note.trim()}`);
+        const byCat = { style: [], framework: [], character: [], slot: [] };
+        for (const [k, w] of Object.entries(act.mounted || {})) {
+          const card = state.cards.find(c => c.key === k);
+          if (card) byCat[card.cat].push({ card, w });
+        }
+        if (byCat.style.length) {
+          lines.push(`- **文风 LoRA**：` + byCat.style.map(x => `${x.card.title}(强度 ${Number(x.w).toFixed(2)})`).join(" + "));
+          byCat.style.forEach(x => lines.push(`  > [${x.card.title}] ${x.card.content.replace(/\n/g, " / ")}`));
+        }
+        if (byCat.framework.length) {
+          lines.push(`- **情节框架**：` + byCat.framework.map(x => x.card.title).join(" + "));
+        }
+        if (byCat.character.length) {
+          lines.push(`- **本幕登场人物**：` + byCat.character.map(x => x.card.title).join("、"));
+          byCat.character.forEach(x => lines.push(`\n${x.card.content}`));
+        }
+        if (byCat.slot.length) {
+          lines.push(`- **挂载作品槽**：` + byCat.slot.map(x => x.card.id).join("、"));
+        }
+        lines.push("");
+      });
+      document.getElementById("promptOutput").textContent = lines.join("\n");
+    }
+
+    function renderUnpacker() {
+      const grid = document.getElementById("slotsEditorGrid");
+      grid.innerHTML = SLOT_NAMES.map(name => {
+        const card = state.cards.find(c => c.key === `slot:${name}`);
+        const val = card ? card.content : (state.slots[name] || "");
+        return `
+          <div class="node slot-box">
+            <div class="node-head">
+              <div>
+                <span class="badge b-slot">@SLOT:${name}</span>
+                <div class="card-title">${SLOT_LABELS[name]}</div>
+              </div>
+              <span class="card-meta">${val.length} 字</span>
+            </div>
+            <textarea class="input" data-slot-edit="${name}">${escapeHtml(val)}</textarea>
+          </div>`;
+      }).join("");
+    }
+
+    function renderAll() {
+      renderLibrary();
+      renderWorkflow();
+      renderUnpacker();
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    // Event bindings
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.activeTab = btn.dataset.tab;
+        ["library", "workflow", "unpacker"].forEach(t => {
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== state.activeTab);
+        });
+      });
+    });
+
+    document.getElementById("catChips").addEventListener("click", e => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      document.querySelectorAll(".chip").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.filterCat = btn.dataset.cat;
+      renderLibrary();
+    });
+
+    document.getElementById("searchInput").addEventListener("input", e => {
+      state.search = e.target.value;
+      renderLibrary();
+    });
+
+    document.getElementById("activeActSelect").addEventListener("change", e => {
+      state.activeActIndex = Number(e.target.value);
+      renderLibrary();
+    });
+
+    document.getElementById("cardGrid").addEventListener("click", e => {
+      const tog = e.target.closest("[data-toggle]");
+      if (tog) {
+        const key = tog.dataset.toggle;
+        const act = state.acts[state.activeActIndex];
+        if (key in act.mounted) delete act.mounted[key];
+        else act.mounted[key] = 0.85;
+        renderAll();
+        return;
+      }
+      const ed = e.target.closest("[data-edit]");
+      if (ed) openEditor(ed.dataset.edit);
+    });
+
+    document.getElementById("cardGrid").addEventListener("input", e => {
+      const w = e.target.closest("[data-weight]");
+      if (!w) return;
+      const key = w.dataset.weight;
+      state.acts[state.activeActIndex].mounted[key] = parseFloat(w.value);
+      w.nextElementSibling.textContent = Number(w.value).toFixed(2);
+      renderWorkflow();
+    });
+
+    document.getElementById("actsList").addEventListener("click", e => {
+      const um = e.target.closest("[data-unmount]");
+      if (um) {
+        const [idx, key] = um.dataset.unmount.split("|");
+        delete state.acts[Number(idx)].mounted[key];
+        renderAll();
+        return;
+      }
+      const pick = e.target.closest("[data-pick-act]");
+      if (pick) {
+        state.activeActIndex = Number(pick.dataset.pickAct);
+        document.querySelector('[data-tab="library"]').click();
+        renderLibrary();
+        toast(`已切到 ${state.acts[state.activeActIndex].name} 卡片装配`);
+        return;
+      }
+      const del = e.target.closest("[data-del-act]");
+      if (del) {
+        state.acts.splice(Number(del.dataset.delAct), 1);
+        state.activeActIndex = Math.max(0, state.activeActIndex - 1);
+        renderAll();
+      }
+    });
+
+    document.getElementById("actsList").addEventListener("input", e => {
+      if (e.target.dataset.actName !== undefined) {
+        state.acts[Number(e.target.dataset.actName)].name = e.target.value;
+        buildPromptPreview();
+      }
+      if (e.target.dataset.actNote !== undefined) {
+        state.acts[Number(e.target.dataset.actNote)].note = e.target.value;
+        buildPromptPreview();
+      }
+    });
+
+    document.getElementById("chapterTitleInput").addEventListener("input", buildPromptPreview);
+
+    document.getElementById("btnAddAct").addEventListener("click", () => {
+      const n = state.acts.length + 1;
+      state.acts.push({ id: `act-${n}`, name: `第${n}幕`, note: "", mounted: { "style:daily-fast": 0.85, "framework:dialogue-if": 1.0, "framework:anti-ai-audit": 1.0 } });
+      renderAll();
+    });
+
+    document.getElementById("btnCopyPrompt").addEventListener("click", async () => {
+      const txt = document.getElementById("promptOutput").textContent;
+      try { await navigator.clipboard.writeText(txt); toast("已复制装配包到剪贴板"); }
+      catch { toast("复制失败，请手动选中复制"); }
+    });
+
+    document.getElementById("btnExportWf").addEventListener("click", () => {
+      downloadText(`${state.workName}_workflow.json`, JSON.stringify({ workName: state.workName, chapterTitle: document.getElementById("chapterTitleInput").value, acts: state.acts }, null, 2));
+      toast("已导出工作流 JSON");
+    });
+
+    document.getElementById("importCardFile").addEventListener("change", async e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      applyUnpackedWork(text);
+      document.querySelector('[data-tab="unpacker"]').click();
+      e.target.value = "";
+    });
+
+    document.getElementById("btnRunUnpack").addEventListener("click", () => {
+      const raw = document.getElementById("rawMasterInput").value;
+      if (!raw.trim()) return toast("请先粘贴或导入大卡内容");
+      applyUnpackedWork(raw);
+    });
+
+    document.getElementById("slotsEditorGrid").addEventListener("input", e => {
+      const name = e.target.dataset.slotEdit;
+      if (!name) return;
+      state.slots[name] = e.target.value;
+      const existing = state.cards.find(c => c.key === `slot:${name}`);
+      if (existing) existing.content = e.target.value;
+      else state.cards.push({ key: `slot:${name}`, cat: "slot", id: name, title: `${name} · ${SLOT_LABELS[name]}`, trigger: `【作品槽】${state.workName}`, content: e.target.value });
+      if (name === "CHARACTERS") {
+        state.cards = state.cards.filter(c => c.cat !== "character").concat(extractCharacters(e.target.value));
+      }
+      renderLibrary();
+      buildPromptPreview();
+    });
+
+    document.getElementById("btnPackDownload").addEventListener("click", () => {
+      downloadText(`${state.workName}_作品大卡.md`, packMasterCard());
+      toast("已反向打包导出单文件大卡 .md");
+    });
+    document.getElementById("btnExportWork").addEventListener("click", () => {
+      downloadText(`${state.workName}_作品大卡.md`, packMasterCard());
+      toast("已导出单文件大卡 .md");
+    });
+
+    function openEditor(key) {
+      state.editingKey = key;
+      const card = key ? state.cards.find(c => c.key === key) : null;
+      document.getElementById("modalHeading").textContent = card ? `编辑卡片 · ${card.title}` : "新建卡片";
+      document.getElementById("edCat").value = card ? card.cat : "style";
+      document.getElementById("edId").value = card ? card.id : "";
+      document.getElementById("edTitle").value = card ? card.title : "";
+      document.getElementById("edTrigger").value = card ? card.trigger : "";
+      document.getElementById("edContent").value = card ? card.content : "";
+      document.getElementById("btnDeleteCard").style.visibility = card ? "visible" : "hidden";
+      document.getElementById("editorModal").classList.remove("hidden");
+    }
+
+    document.getElementById("btnNewCard").addEventListener("click", () => openEditor(null));
+    document.getElementById("btnCloseModal").addEventListener("click", () => document.getElementById("editorModal").classList.add("hidden"));
+
+    document.getElementById("btnSaveCard").addEventListener("click", async () => {
+      const cat = document.getElementById("edCat").value;
+      const id = document.getElementById("edId").value.trim() || `card-${Date.now()}`;
+      const title = document.getElementById("edTitle").value.trim() || id;
+      const trigger = document.getElementById("edTrigger").value.trim();
+      const content = document.getElementById("edContent").value;
+      const key = `${cat}:${id}`;
+      const existing = state.cards.find(c => c.key === (state.editingKey || key));
+      if (existing) {
+        Object.assign(existing, { key, cat, id, title, trigger, content });
+      } else {
+        state.cards.push({ key, cat, id, title, trigger, content });
+      }
+      if (state.apiConnected && (cat === "style" || cat === "framework")) {
+        await fetch("/api/save-card", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ category: cat, id, content }) });
+      }
+      document.getElementById("editorModal").classList.add("hidden");
+      renderAll();
+      toast("卡片已保存");
+    });
+
+    document.getElementById("btnDeleteCard").addEventListener("click", () => {
+      if (!state.editingKey) return;
+      state.cards = state.cards.filter(c => c.key !== state.editingKey);
+      state.acts.forEach(a => delete a.mounted[state.editingKey]);
+      document.getElementById("editorModal").classList.add("hidden");
+      renderAll();
+      toast("卡片已删除");
+    });
+
+    // Try connecting to local serve_studio.py API if running
+    async function boot() {
+      try {
+        const res = await fetch("/api/cards");
+        if (res.ok) {
+          const data = await res.json();
+          state.apiConnected = true;
+          document.getElementById("modeBadge").textContent = "本地文件实时联动模式";
+          state.cards = [
+            ...data.styles.map(s => ({ key: `style:${s.id}`, cat: "style", id: s.id, title: s.title, trigger: `styles/${s.filename}`, content: s.content })),
+            ...data.frameworks.map(f => ({ key: `framework:${f.id}`, cat: "framework", id: f.id, title: f.title, trigger: `frameworks/${f.filename}`, content: f.content }))
+          ];
+          const preferred = data.works.find(w => w.id !== "_TEMPLATE") || data.works[0];
+          if (preferred) applyUnpackedWork(preferred.content, true);
+          else renderAll();
+          return;
+        }
+      } catch (_) {}
+      applyUnpackedWork(DEFAULT_MASTER_CARD, true);
+    }
+    boot();
+  </script>
+</body>
+</html>
