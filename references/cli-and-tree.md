@@ -7,6 +7,9 @@
 ## 一、CLI 命令完整清单（`scripts/novelflow.py`）
 
 ```bash
+# 0. 新书从零初始化（仅有一句灵感时生成初版大卡骨架）
+python scripts/novelflow.py init-work --work <书名> [--premise "一句话核心灵感"] [--pov "第一人称"] [--characters "主角名,配角名"]
+
 # 1. 查看基座、开源卡片模组、私有卡片与已挂载作品（支持按标签过滤）
 python scripts/novelflow.py list [--tag 第一人称]
 

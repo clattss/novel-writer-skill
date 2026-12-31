@@ -598,6 +598,104 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_init_work(args: argparse.Namespace) -> int:
+    work_name = args.work.strip()
+    if not work_name:
+        print("[ERROR] 请提供作品名称 --work", file=sys.stderr)
+        return 1
+
+    out_path = Path(args.out).resolve() if args.out else (WORKS_DIR / f"{safe_slug(work_name)}_作品大卡.md")
+    if out_path.exists() and not args.force:
+        print(f"[ERROR] 大卡已存在: {out_path}（如需覆盖请加 --force）", file=sys.stderr)
+        return 1
+
+    premise = (args.premise or "").strip() or "（用一两句话写下核心点子、时代背景与故事起点）"
+    pov = (args.pov or "").strip() or "第一人称 / 第三人称（按情节需要动态切换）"
+    chars = split_csv(args.characters) or ["主角名", "关键配角名"]
+    redlines = split_csv(args.redlines)
+
+    char_blocks: list[str] = []
+    for idx, ch in enumerate(chars):
+        extra = "- **明确留白项（严禁 AI 擅自写死）**：（尚未想好或不打算提前写死的过往与动机）" if idx > 0 else "- **当前状态**："
+        char_blocks.append(
+            "\n".join(
+                [
+                    f"### {ch}",
+                    "- **核心特质与看世界的方式**：",
+                    "- **说话边界与习惯**：",
+                    extra,
+                ]
+            )
+        )
+
+    redline_lines = [f"  {i}. {r}" for i, r in enumerate(redlines, start=1)] if redlines else ["  1. 严禁擅自写死留白设定或提前剧透后台暗设", "  2. "]
+
+    content = "\n".join(
+        [
+            f"# 《{work_name}》单文件作品大卡",
+            "",
+            f"> 由 `novelflow.py init-work` 初始化。补充确认后执行 `python scripts/novelflow.py unpack works/{out_path.name} --work {safe_slug(work_name)}` 即可入槽。",
+            "",
+            "<!-- @SLOT:META -->",
+            "",
+            "## 作品总纲与绝对红线",
+            f"- **作品名**：《{work_name}》",
+            f"- **核心灵感**：{premise}",
+            f"- **默认主视角**：{pov}",
+            f"- **初始核心角色**：{'、'.join(chars)}",
+            "- **不可逾越的绝对红线**：",
+            *redline_lines,
+            "",
+            "<!-- @SLOT:WORLD -->",
+            "",
+            "## 世界观设定与后台暗设",
+            "- **明面规则（读者已知，需借事件自然渗出）**：",
+            "  - ",
+            "- **【后台暗设 · 严禁正文提前剧透】**：",
+            "  - ",
+            "",
+            "<!-- @SLOT:CHARACTERS -->",
+            "",
+            "## 人物档案 · Character",
+            "",
+            "\n\n".join(char_blocks),
+            "",
+            "<!-- @SLOT:TIMELINE -->",
+            "",
+            "## 连贯剧情脉络与当前进度",
+            "- **当前最新进度**：尚未开篇（待写第 1 章）",
+            "- **已发生脉络**：",
+            "  - ",
+            "",
+            "<!-- @SLOT:THREADS -->",
+            "",
+            "## 活跃伏笔与支线账本（`- [ ]` 活跃中 / `- [x]` 已回收）",
+            "- [ ] 初始悬念：待补充",
+            "",
+            "<!-- @SLOT:ANCHORS -->",
+            "",
+            "## 本书专属定稿锚点与私有禁词",
+            "",
+            "### 私有禁词表",
+            "- 禁止出现：",
+            "",
+            "### 定稿原文切片（可选，试写满意后贴入）",
+            "> ",
+            "",
+            "<!-- @SLOT:ROADMAP -->",
+            "",
+            "## 后续大方向与待探索分叉",
+            "- **第 1 章核心意图**：",
+            "",
+        ]
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(content, encoding="utf-8")
+    print(f"[OK] 已生成新书初版作品大卡: {out_path}")
+    return 0
+
+
 def cmd_unpack(args: argparse.Namespace) -> int:
     card_path = Path(args.card).resolve()
     if not card_path.exists():
@@ -1106,6 +1204,16 @@ def main() -> int:
 
     p_val = sub.add_parser("validate-cards", help="校验 SKILL.md 元数据与全部卡片的 YAML 规范")
     p_val.set_defaults(func=cmd_validate_cards)
+
+    p_init = sub.add_parser("init-work", help="新书从零初始化：根据一句灵感生成初版作品大卡骨架")
+    p_init.add_argument("--work", required=True, help="作品名称")
+    p_init.add_argument("--premise", default="", help="可选：一句话核心灵感")
+    p_init.add_argument("--pov", default="", help="可选：默认主视角")
+    p_init.add_argument("--characters", default="", help="可选：初始角色名（逗号分隔）")
+    p_init.add_argument("--redlines", default="", help="可选：绝对红线（逗号分隔）")
+    p_init.add_argument("--out", help="可选：输出路径（默认 works/<书名>_作品大卡.md）")
+    p_init.add_argument("--force", action="store_true", help="允许覆盖已有文件")
+    p_init.set_defaults(func=cmd_init_work)
 
     p_unp = sub.add_parser("unpack", help="拆解单文件作品大卡并挂载 Character 小卡与伏笔账本")
     p_unp.add_argument("card", help="单文件作品大卡 .md 路径")

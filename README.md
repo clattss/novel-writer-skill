@@ -1,38 +1,47 @@
-# NovelFlow v1.10 · 开源长篇小说卡片模组与剧情树 Skill
+# NovelFlow v1.10 · 长篇小说剧情树与开源卡片模组 Skill
 
-> **核心理念**：情节永远在先，技法永远匹配情节。所有技法本质上是**作者看世界的不同方式**。
-> **架构分工**：**作品大卡给 Agent**（牢记设定与人物不吃书），**纯净剧情树给导演**（每章写前写后掌控因果与伏笔），**开源卡片模组按需插拔**（随时切换视角、风格与语料，告别长篇单一流水账）。
+> **核心理念**：情节永远在先（既可事先规划，也可边试写边发现），技法永远匹配情节；所有技法本质上是**作者看世界的不同方式**。
+> **职责分工**：**作品大卡给 Agent**（牢记基础设定、人物留白与伏笔），**纯净剧情树给导演**（每章写前写后掌控因果与分叉），**可插拔卡片按需挂载**（自由切换视角、风格与语料，避免长篇写成单一流水账）。
 
 ---
 
-## 5 分钟看懂前后差别：传统长提示词 vs NovelFlow
+## 1 分钟看清它如何改变正文（真实对照摘录）
 
-| 维度 | 传统单文档“超级提示词” | NovelFlow v1.10 |
+以公开示例 [《潮汐当铺》第 1 章 B3](examples/quickstart/第1章_B3正文对照.md)（退潮关铺后，沈姨核对三年前 094 号旧账页发现笔迹不符）为例：
+
+- **未挂约束的普通续写**：往往滑向“*空气仿佛凝固…心中五味杂陈…她不禁想起二十年前老码头丧夫…莫非当年另有其人？她端起凉透的食盒，命运的齿轮缓缓转动*”——同时踩中**擅自写死人物留白、剧透后台暗设、AI 套话、古风串词**四个坑。
+- **挂载 NovelFlow 装配包后**（`base/FOUNDATION.md` + `Character: 沈姨` + `objective-lens` + `sparse-white-sketch` + `modern-urban-everyday`）：
+  > 账页翻到第 094 号。纸角已经受潮卷边，上面粘着一张发灰的当票存根。她把今晚林屿压在镇纸底下的那张副联拿过来，并排按在存根旁边。……只有最底下签名栏里的那个“陈”字，底册存根收笔顿得死，墨水渗透了纸背；今天这张副联，最后一横挑得又轻又平。沈姨盯着那两个字看了约莫十秒……只是伸手拿过手机，对着并排的两张纸拍了一张照片，随后把底册合上，重新锁回铁皮箱。
+
+👉 **完整 5 步首秀（大卡 → 写前规划树 → 装配包 → B3 正文对照 → 写后总账）**：[examples/quickstart/](examples/quickstart/README.md)
+
+---
+
+## 为什么不用“一整篇超级提示词”？
+
+| 维度 | 传统单文档超级提示词 | NovelFlow v1.10 |
 | :--- | :--- | :--- |
-| **写前掌控** | 直接把大纲丢给 AI 开盲盒，写歪了整章返工 | 每章写前必出**纯净 Mermaid 剧情分叉树**（只看情节因果与伏笔），点开 `<details>` 节点可直改拍法 |
-| **长篇防流水账** | 越写越同质化，全书同一种腔调和视角 | 摄影指导追踪近期视角/卡片历史，按情节自动建议切换 `Technique` / `Style` / `Lexicon` |
-| **大卡与人物绑定** | 设定文档动辄数万字全塞上下文，规则互相打架 | 单文件作品大卡自动拆槽，`assemble --node B3` 只注入本节登场 `Character` 与对应卡片 |
-| **底层规则透明度** | 隐藏提示词黑盒，不知道给作者埋了什么坑 | `base/FOUNDATION.md` 100% 公开透明、去流派偏见，随时可改成你自己的基座 |
-| **开源生态扩展** | 提示词绑死个人习惯，他人无法复用 | `cards/{techniques,styles,lexicons}` 标准化模组，欢迎社区作者 PR 共享；`cards/local/` 保护私有风格卡 |
-
-👉 **直接看真实生成的完整首秀示例**：[examples/quickstart/](examples/quickstart/README.md)（含微型作品大卡、写前可折叠规划树、真实装配输出与写后总账）。
+| **新书与起手方式** | 要么手填大堆表格，要么直接盲写 | 仅有一句灵感时走 `init-work` 快速建卡；支持**导演模式**（先树后写）与**探索试写模式**（先试写一小段再补树） |
+| **写前与写后掌控** | 写完发现跑偏，整章返工 | 每章写前写后均出**纯净 Mermaid 剧情树**（主干折叠 + 因果连线 + 本章展开），点开 `<details>` 可直改节点挂卡 |
+| **大卡与人物绑定** | 设定文档动辄数万字全塞上下文 | 单文件作品大卡自动拆槽，`assemble --node B3` 只注入本节登场 `Character`、公开基座与对应小卡 |
+| **底层规则透明度** | 隐藏黑盒规则，不知埋了什么坑 | [base/FOUNDATION.md](base/FOUNDATION.md) 100% 公开透明、去流派偏见，随时可改成你自己的基座 |
 
 ---
 
-## 开源卡片模组社区（欢迎 PR 投稿！）
+## 开源卡片规范与首批示范卡（欢迎首批共建者）
 
-NovelFlow 鼓励不同题材与流派的作者共建开源写作卡片模组库，同时也支持你把个人私房风格卡留在本地隔离使用：
+本仓库定义了一套标准化的开源卡片模组规范，目前内置 **3 张首批示范卡**（分别覆盖技法、风格与语料），同时提供私有本地卡槽隔离个人未公开风格卡：
 
 ```text
 cards/
 ├── SPEC.md             # 统一 YAML 元数据规范与冲突声明机制
-├── techniques/         # 写作技法与视角卡（如 objective-lens 客观外视角）
-├── styles/             # 写作风格卡（如 sparse-white-sketch 冷硬白描）
-├── lexicons/           # 用词语料卡（如 modern-urban-everyday 现代都市日常语料）
+├── techniques/         # 写作技法与视角卡（首批示范：objective-lens 客观外视角）
+├── styles/             # 写作风格卡（首批示范：sparse-white-sketch 冷硬白描）
+├── lexicons/           # 用词语料卡（首批示范：modern-urban-everyday 现代都市日常语料）
 └── local/              # 【.gitignore 忽略】放你自己的私有风格卡，打磨好随时转公开 PR
 ```
 
-- 想知道怎么把你自己的写作方法、风格或用词语料做成标准卡片并提 PR？查看 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [cards/SPEC.md](cards/SPEC.md)。
+- 想把自己的写作方法、风格或用词语料做成标准卡片提交 PR？查看 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [cards/SPEC.md](cards/SPEC.md)。
 - 想从优秀文本中合规提炼观察视角与语料规律（严禁搬运版权原文）？查看 [references/card-extraction.md](references/card-extraction.md)。
 
 ---
@@ -45,13 +54,16 @@ cards/
 git clone https://github.com/clattss/novel-writer-skill.git novel-writer
 ```
 
-零第三方依赖（仅需 Python 3.10+），支持 Windows / macOS / Linux。
+零第三方依赖（Python 3.10+），支持 Windows / macOS / Linux。
 
 ---
 
 ## 核心工作流速查
 
 ```bash
+# 0. 新书从零起盘（仅有一句灵感时生成初版大卡骨架）
+python scripts/novelflow.py init-work --work 你的书名 --premise "一句话核心灵感" --characters "主角名,配角名"
+
 # 1. 校验 SKILL.md 元数据与全部开源/本地卡片规范
 python scripts/novelflow.py validate-cards
 
@@ -81,18 +93,9 @@ python scripts/novelflow.py pack 你的书名 --out works/你的书名_作品大
 
 ---
 
-## 仓库目录结构与隐私隔离
+## 许可协议与隐私隔离
 
-```text
-.
-├── SKILL.md               # 纯粹的 Agent 写作工作协议（符合 Agent Skills frontmatter 规范）
-├── base/FOUNDATION.md     # 公开透明、去流派偏见的通用底层基座
-├── cards/                 # 开源卡片模组库（techniques / styles / lexicons）+ 私有 local/
-├── references/            # 下沉操作参考（CLI 与树图细则、合规提炼制卡流程）
-├── examples/quickstart/   # 5 分钟快速上手完整脱敏示例
-├── works/_TEMPLATE.md     # 单文件作品大卡标准模板（私人作品大卡已被 .gitignore 忽略）
-├── scripts/novelflow.py   # 零依赖引擎脚本
-└── CONTRIBUTING.md        # 开源卡片社区投稿指南
-```
-
-`.gitignore` 已严格忽略 `works/*`（仅保留 `_TEMPLATE.md`）、`cards/local/*`（仅保留说明）、`.runtime/` 及私人章节与决策草稿，可放心将公共引擎与你的私人小说仓库完全隔离。
+- **双许可结构**（详见 [LICENSE](LICENSE)）：
+  - 代码脚本（`scripts/`）：**MIT License**；
+  - 文档、基座、公开示例与开源卡片（`base/`、`cards/`、`references/`、`examples/`）：**CC-BY-4.0**。
+- **隐私隔离**：`.gitignore` 已严格忽略 `works/*`（仅保留 `_TEMPLATE.md`）、`cards/local/*`（仅保留说明）、`.runtime/` 及私人章节与决策草稿，公共引擎与你的私人小说仓库完全隔离。
