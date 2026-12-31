@@ -1,10 +1,13 @@
-# Ignore all personal novel work cards (keep ONLY the blank template!)
+# Ignore all personal novel work cards & drafts (keep ONLY the blank template!)
 works/*
 !works/_TEMPLATE.md
 
-# Ignore unpacked runtime slots and local workflow files
+# Ignore runtime slots, chapter plans, generated trees, and local state
 .runtime/
 workflows/*.local.json
+
+# Ignore local deliberation/decision drafts (never leak personal design chat logs)
+docs/decisions-*.md
 
 # Extra safety net: never leak private novel files into the public repo
 *罚界*

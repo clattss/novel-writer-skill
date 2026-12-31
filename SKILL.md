@@ -1,88 +1,104 @@
 ---
 name: novel-writer
+version: "1.10"
 description: >-
-  通用小说三槽插拔式写作引擎（作品大卡槽 + 情节框架槽 + 文风卡片槽）。
-  当用户进行长篇小说创作、续写、改写、世界观管理、大卡自动拆槽或可视化工作流编排时激活。
-  支持单文件作品大卡自动拆入卡槽、按幕动态切换文风切片与情节框架，彻底消除大段文风提示词的串味与 AI 腔。
+  NovelFlow v1.10 长篇小说创作引擎：透明可改写的底层基座 + 单文件作品大卡（供 Agent 挂载基础设定/人物/脉络）
+  + 纯净剧情分叉树与可折叠节点规划（供人类导演把控因果与伏笔）+ 摄影指导式多视角技法匹配。
+  当用户进行长篇小说构思、续写、局部重拍、剧情树梳理、设定拆槽或出稿扫雷时激活。
 ---
 
-# NovelFlow · 通用小说三槽插拔式写作 Skill
+# NovelFlow v1.10 · 长篇小说创作协议
 
-本技能放弃臃肿、易冲突的静态“大段文风提示词”，采用 **【单文件作品大卡自动拆槽】 + 【情节框架槽】 + 【文风卡片槽】** 三槽解耦架构，实现“换作品只需换一张大卡，换文风只需切一张卡片，永不重构旧文档”。
-
----
-
-## 第一步：全局硬底线（极薄，不与任何文风冲突）
-
-1. **现代/语境真实用词**：日常物品与表述必须符合作品时代与真实人类口语（现代都市用外卖/打包盒/饭盒，严禁误用`食盒`等古风怪词），严禁 AI 旁白套话（如`这念头刚冒出来，我自己先觉得荒唐`）。
-2. **严禁大纲直出与打破第四面墙**：
-   - 绝对禁止正文中出现“第几章”等章回编号；
-   - 严禁把作者大纲、聊天讨论或后台设定分析直接写进台词或旁白；要么直接不写，要么还原成正常人物反应与自然场景。
-3. **角色发言“三重 IF”与未知人物“留白 IF”**：详见 `frameworks/dialogue-if.md`，凡角色开口必过三关，未明说人设一律留白或沿用前文规律。
+本 Skill 遵循 **「情节永远在先，技法匹配情节；大卡喂给 Agent，树图交给导演」** 的一体化协作架构，全程在 Agent 对话与本地工作区内闭环完成，不依赖外部独立网页工作台。
 
 ---
 
-## 第二步：自动拆卡与三槽装配工作流
+## 一、三层职责边界（严禁混杂）
 
-### 1. 自动拆入作品大卡（单文件管理）
-当用户提供或指定一本作品的单文件大卡（`works/<作品名>.md`）时，运行内置引擎自动按 `<!-- @SLOT:... -->` 标签拆入运行卡槽：
+1. **底层基座 · `base/FOUNDATION.md`（公开透明、可自由修改）**
+   - 存放所有全局常驻底线（第一性原理、防越权、三重 IF + 留白 IF、去 AI 腔与扫雷基线）。
+   - **永远默认生效**，但**绝不塞进剧情分叉树的节点里刷屏**；仅在树图旁标注一行 `Base: base/FOUNDATION.md`。
+2. **作品大卡 · `works/<作品名>_作品大卡.md`（给 Agent 使用的基础设定源）**
+   - 集中承载该作品的世界观、红线、人物档案（`Character`）、连贯剧情脉络、活跃伏笔（`THREADS`）、定稿原文锚点与私有禁词。
+   - 写作前必须先用引擎拆槽并挂载，确保 Agent 严格绑定人物设定与前文事实，绝不失忆吃书。
+3. **可插拔技法小卡 · `styles/` 与 `frameworks/`（按情节按需匹配）**
+   - 所有小卡代表「作者看世界的不同方式」（视角距离 / 节奏密度 / 信息结构 / 社会切面 / 人物暗流）。
+   - 面向人类展示时统一采用**中英结合标签**（如 `Character` / `Style` / `Framework` + 直观中文名）。
+
+---
+
+## 二、标准创作闭环（每章严格执行）
+
+### 阶段 0：挂载大卡（首次开书或更新大卡后）
+```bash
+python scripts/novelflow.py unpack works/<作品名>_作品大卡.md --work <作品ID>
+```
+将大卡自动拆为独立设定槽位、独立 `Character` 小卡，并初始化/同步该作品的活态状态账本（章节历史、活跃伏笔、近期视角/手法记录）。
+
+---
+
+### 阶段 1：写前规划 —— 摄影指导 + 写前纯净剧情树（必须先拍板再写）
+
+1. **双入口兼容**：
+   - 若用户只给了一两句模糊灵感 → 先简短对齐本章核心事件与人物处境，把情节长实；
+   - 若用户已给出完整细纲 → 直接顺着情节进入拍法匹配。
+2. **摄影指导（防长篇变流水账）**：
+   - 读取作品近期章节的视角与手法历史；
+   - 顺着本章情节自动匹配视角、节奏与可插拔小卡；
+   - **一旦检测到连续章节写法趋同，或某桥段换个视角/切入手法会更出彩，主动给出 2 个不同拍法**供用户挑选。
+3. **输出两件套（给人看、可直改）**：
+   - **对话内「写前纯净剧情树」（Mermaid）**：采用「主干折叠 + 因果连线 + 本章展开」单图——无关旧章折叠，只拉出跟本章有因果关系的旧伏笔连线，树内**只呈现情节因果与伏笔/设定影响**，旁注一行基座状态。
+   - **本地可折叠章节规划单（`<details>` Markdown）**：用 `plan-init` 生成或更新 `.runtime/works/<作品ID>/plans/<章名>.md`，每个情节节点默认折叠，点开可查看并直接修改该节的 `Character` / `Style` / `Framework` / 拍法备注；用户改完保存或口头改一句，Agent 立刻读取同一文件生效。
+
+---
+
+### 阶段 2：写中执行 —— 精准装配 + 双节奏推进 + 审稿标分离
+
+1. **精准装配上下文（把大卡设定 + 基座 + 节点小卡喂给 Agent）**：
+   ```bash
+   # 装配整章或单个节点（支持局部重拍单个节点 B2）
+   python scripts/novelflow.py assemble --work <作品ID> --plan <规划单路径> [--node B2]
+   ```
+   引擎自动合并 `base/FOUNDATION.md` + 作品基础设定 + 登场 `Character` 小卡（自动去重，不重复塞整张人物表）+ 该节匹配的 `Style`/`Framework` 小卡 + 近期视角历史。
+2. **双节奏随时切换**：
+   - **逐节推进**：适合灵感探索章，写完一个情节节点即交付查看、按需微调下一节分叉与拍法；
+   - **整章直出 + 局部重拍**：适合细纲明确章，一次连贯写出整章，哪一节质感不对再单独重拍该节点（`--node`），不破坏前后衔接。
+3. **审稿版与定稿净版分离**：
+   - 审稿阶段在每节边界附带轻量切换标（如 `<!-- @BEAT:B1 | Character: ... | Style: ... -->` 与可见审稿折叠条），让作者一眼看清拍法切换；
+   - 确认定稿时运行脱壳命令一键输出纯净零标注正文：
+     ```bash
+     python scripts/novelflow.py strip <审稿稿.md> --out <定稿净版.md>
+     ```
+
+---
+
+### 阶段 3：写后收束 —— 自动扫雷 + 写后实际落笔树 + 账本回写
+
+1. **出稿自动扫雷**：
+   ```bash
+   python scripts/novelflow.py audit <定稿净版.md> --work <作品ID>
+   ```
+   自动核验基座禁词、本书私有禁词、元叙事编号泄漏、残留审稿标与密集比喻。
+2. **强制输出「写后实际落笔树」并同步状态**：
+   - 运行 `record` 记录本章实际摘要、所用视角/手法、新埋伏笔与已收伏笔；
+   - 运行 `tree` 刷新并向用户展示**写后实际落笔树**，同时自动更新仓库内的「全书完整总树.md」；
+   - 若本章有重要进度、伏笔或人物状态变动，同步更新运行时槽位并用 `pack` 写回单文件作品大卡：
+     ```bash
+     python scripts/novelflow.py pack <作品ID> --out works/<作品名>_作品大卡.md
+     ```
+
+---
+
+## 三、CLI 命令速查
 
 ```bash
-python3 scripts/slot_engine.py unpack works/<作品名>.md
+python scripts/novelflow.py list                                   # 查看基座、小卡与作品列表
+python scripts/novelflow.py unpack works/书名_作品大卡.md          # 拆解大卡并初始化状态账本
+python scripts/novelflow.py plan-init --work 书名 --chapter 第1章  # 生成可折叠章节规划单
+python scripts/novelflow.py assemble --work 书名 --plan <规划单>   # 按规划单装配 Agent 上下文
+python scripts/novelflow.py strip <草稿.md> --out <净稿.md>        # 审稿标注一键脱壳为纯净正文
+python scripts/novelflow.py audit <正文.md> --work 书名            # 自动出稿扫雷检查
+python scripts/novelflow.py record --work 书名 --chapter 第1章 ... # 记录写后状态与伏笔变更
+python scripts/novelflow.py tree --work 书名                       # 生成本章联动树与全书完整总树
+python scripts/novelflow.py pack 书名 --out works/书名_作品大卡.md # 反向写回单文件作品大卡
 ```
-
-大卡内含 6 个标准槽位：
-- `META`：作品总纲与绝对红线
-- `TIMELINE`：连贯剧情脉络与当前进度
-- `WORLD`：世界观设定与后台暗设（严禁提前剧透项）
-- `CHARACTERS`：人物档案、性格规律、说话边界与留白项
-- `ANCHORS`：本书专属定稿原文切片与私有禁词表
-- `ROADMAP`：后续推进路线与伏笔
-
-### 2. 按幕装配三槽（只加载本幕需要的卡片，物理隔离防串味）
-根据当前这一幕的需要，从 **底槽（文风卡）** 与 **中槽（情节框架）** 中选取对应卡片，用脚本一键拼装出干净上下文（或按需只读取对应 `.md`）：
-
-```bash
-python3 scripts/slot_engine.py assemble \
-  --work <作品名> \
-  --slots META,TIMELINE,CHARACTERS,ANCHORS \
-  --styles daily-fast \
-  --frameworks dialogue-if,anti-ai-audit
-```
-
-### 3. 写完反向打包回单文件大卡
-更新完剧情进度或新增角色设定后，可一键反向合回用户的单文件大卡：
-
-```bash
-python3 scripts/slot_engine.py pack <作品名> --out works/<作品名>.md
-```
-
----
-
-## 第三步：三槽卡片索引
-
-### 底槽：跨作品通用文风卡片（`styles/`）
-| 卡片 ID | 适用场景 | 文件 |
-| :--- | :--- | :--- |
-| `daily-fast` | 日常快读（以静制动短句、极简神态、少比喻） | `styles/daily-fast.md` |
-| `sensory-pain` | 痛觉、伤势与高密度生理写实 | `styles/sensory-pain.md` |
-| `consciousness` | 意识流与深层自我动摇内省 | `styles/consciousness.md` |
-| `third-person` | 第三人称客观镜头、配角视角与暗线侧写 | `styles/third-person.md` |
-| `forum-street` | 论坛体、街头常态与都市/异域风貌展开 | `styles/forum-street.md` |
-
-### 中槽：跨作品情节框架与校验经验（`frameworks/`）
-| 卡片 ID | 适用场景 | 文件 |
-| :--- | :--- | :--- |
-| `dialogue-if` | **常驻必选**：发言三重 IF + 未知人物留白 IF | `frameworks/dialogue-if.md` |
-| `anti-ai-audit` | **出稿必查**：AI 怪词黑名单与正反例扫雷清单 | `frameworks/anti-ai-audit.md` |
-| `multi-thread` | 单章多线交错推进与自然转场框架 | `frameworks/multi-thread.md` |
-| `world-immersion` | 新城区/异世界风貌优先展开框架 | `frameworks/world-immersion.md` |
-| `friction-bond` | 规则碰撞、博弈互动与克制情感推进框架 | `frameworks/friction-bond.md` |
-
----
-
-## 第四步：人类可视化调试工作台（ComfyUI LoRA 风格）
-
-本仓库内置可视化卡片工作台 `studio/index.html`（直接用浏览器打开即可离线使用，或运行 `python3 scripts/serve_studio.py` 联动本地目录读写）：
-- 像 ComfyUI LoRA 管理器一样浏览、开关、调节权重与编辑每一张文风卡、情节框架与人物卡；
-- 支持拖入单文件作品大卡自动拆槽、分幕编排本章节使用的卡片组合，并一键导出装配后的 Agent 指令或反向导出更新后的大卡 `.md`。
