@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-novelflow.py — NovelFlow v1.10 一体化长篇小说创作引擎（零第三方依赖）
+novelflow.py — NovelFlow v1.10 开源卡片模组与剧情树引擎（零第三方依赖）
 
-核心职责：
+核心能力：
   1. 大卡给 Agent：unpack / pack 拆解与写回单文件作品大卡（基础设定 + Character 小卡 + 伏笔账本）
   2. 树图给导演：plan-init / tree 生成纯净 Mermaid 剧情分叉树（主干折叠+因果连线+本章展开）与可折叠本地规划单
-  3. 精准装配与局部重拍：assemble 合并公开透明基座 + 大卡设定 + 登场 Character + 节点小卡 + 摄影指导历史
-  4. 审稿脱壳与自动扫雷：strip 一键剥离审稿标注；audit 动态读取基座与大卡禁词并扫描异常
-  5. 写后状态闭环：record 记录实际落笔摘要、视角手法与伏笔流转，同步刷新全书总树与大卡槽位
+  3. 开源与私有卡片生态：支持 cards/{techniques,styles,lexicons,local}、YAML 元数据、冲突提示与 validate-cards 自动校验
+  4. 精准装配与局部重拍：assemble 合并透明基座 + 大卡设定 + 登场 Character + 挂载卡片 + 摄影指导历史
+  5. 确定性工具：strip 按约定标记清除审稿标；audit 执行确定性扫雷辅助（基座禁词 + 语料卡禁词 + 大卡私有禁词 + 元叙事/密度统计）
 """
 
 from __future__ import annotations
@@ -19,17 +19,22 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-# Ensure UTF-8 I/O on Windows PowerShell and pipes
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = Path(__file__).resolve().parent.parent
+SKILL_FILE = ROOT / "SKILL.md"
 BASE_FILE = ROOT / "base" / "FOUNDATION.md"
 WORKS_DIR = ROOT / "works"
-STYLES_DIR = ROOT / "styles"
-FRAMEWORKS_DIR = ROOT / "frameworks"
+CARDS_DIR = ROOT / "cards"
+CARD_DIRS = {
+    "technique": CARDS_DIR / "techniques",
+    "style": CARDS_DIR / "styles",
+    "lexicon": CARDS_DIR / "lexicons",
+}
+LOCAL_CARDS_DIR = CARDS_DIR / "local"
 RUNTIME_WORKS_DIR = ROOT / ".runtime" / "works"
 
 SLOT_ORDER = ["META", "WORLD", "CHARACTERS", "TIMELINE", "THREADS", "ANCHORS", "ROADMAP"]
@@ -43,6 +48,11 @@ AUDIT_BANNED_BLOCK_RE = re.compile(
     r"<!--\s*@AUDIT_BANNED:START\s*-->(.*?)<!--\s*@AUDIT_BANNED:END\s*-->",
     re.DOTALL,
 )
+LEXICON_BANNED_BLOCK_RE = re.compile(
+    r"<!--\s*@LEXICON_BANNED:START\s*-->(.*?)<!--\s*@LEXICON_BANNED:END\s*-->",
+    re.DOTALL,
+)
+FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|\Z)", re.DOTALL)
 
 LEGACY_HEADING_MAP = [
     (re.compile(r"^##\s*一、"), "TIMELINE"),
@@ -52,26 +62,148 @@ LEGACY_HEADING_MAP = [
     (re.compile(r"^##\s*五、"), "ROADMAP"),
 ]
 
+ALLOWED_SKILL_FRONTMATTER_KEYS = {
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+}
+
 
 def safe_slug(text: str) -> str:
     return re.sub(r"[^\w\u4e00-\u9fff-]+", "_", text.strip()).strip("_") or "item"
 
 
 def mermaid_label(text: str) -> str:
-    cleaned = text.replace('"', "'").replace("\n", " ").strip()
-    return cleaned
+    return text.replace('"', "'").replace("\n", " ").strip()
 
 
 def split_csv(raw: str) -> list[str]:
     if not raw:
         return []
     parts = re.split(r"[,，、;；]+", raw)
-    out = []
+    out: list[str] = []
     for p in parts:
         val = p.strip()
         if val and val not in ("无", "空", "-", "none", "None") and not val.startswith("（"):
             out.append(val)
     return out
+
+
+def strip_quotes(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+        return val[1:-1]
+    return val
+
+
+def parse_simple_yaml(raw: str) -> dict[str, object]:
+    """Minimal zero-dependency YAML frontmatter parser (scalars, inline lists, folded blocks, nested maps)."""
+    data: dict[str, object] = {}
+    lines = raw.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip() or line.lstrip().startswith("#"):
+            i += 1
+            continue
+        m = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", line)
+        if not m:
+            i += 1
+            continue
+        key, val = m.group(1), m.group(2).strip()
+        if val in (">", ">-", "|", "|-"):
+            block: list[str] = []
+            i += 1
+            while i < len(lines) and (lines[i].startswith("  ") or not lines[i].strip()):
+                block.append(lines[i].strip())
+                i += 1
+            data[key] = " ".join(x for x in block if x).strip()
+            continue
+        if val == "":
+            nested: dict[str, str] = {}
+            i += 1
+            while i < len(lines) and (lines[i].startswith("  ") or not lines[i].strip()):
+                sub = lines[i].strip()
+                if sub and not sub.startswith("#"):
+                    sm = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", sub)
+                    if sm:
+                        nested[sm.group(1)] = strip_quotes(sm.group(2))
+                i += 1
+            data[key] = nested
+            continue
+        if val.startswith("[") and val.endswith("]"):
+            inner = val[1:-1].strip()
+            items = [strip_quotes(x) for x in inner.split(",") if x.strip()] if inner else []
+            data[key] = items
+        else:
+            data[key] = strip_quotes(val)
+        i += 1
+    return data
+
+
+def parse_card_file(path: Path, scope: str = "public") -> dict:
+    raw = path.read_text(encoding="utf-8")
+    m = FRONTMATTER_RE.match(raw)
+    meta = parse_simple_yaml(m.group(1)) if m else {}
+    body = raw[m.end() :].strip() if m else raw.strip()
+    return {
+        "path": path,
+        "scope": scope,
+        "has_frontmatter": bool(m),
+        "meta": meta,
+        "id": str(meta.get("id") or path.stem),
+        "name": str(meta.get("name") or path.stem),
+        "kind": str(meta.get("kind") or ""),
+        "tags": meta.get("tags") if isinstance(meta.get("tags"), list) else [],
+        "author": str(meta.get("author") or ""),
+        "license": str(meta.get("license") or ""),
+        "compatible_with": meta.get("compatible_with") if isinstance(meta.get("compatible_with"), list) else [],
+        "conflicts_with": meta.get("conflicts_with") if isinstance(meta.get("conflicts_with"), list) else [],
+        "summary": str(meta.get("summary") or ""),
+        "body": body,
+        "raw": raw,
+    }
+
+
+def discover_all_cards() -> list[dict]:
+    cards: list[dict] = []
+    for kind, directory in CARD_DIRS.items():
+        if not directory.exists():
+            continue
+        for p in sorted(directory.glob("*.md")):
+            if p.name in ("_TEMPLATE.md", "README.md"):
+                continue
+            c = parse_card_file(p, scope="public")
+            c["dir_kind"] = kind
+            cards.append(c)
+    if LOCAL_CARDS_DIR.exists():
+        for p in sorted(LOCAL_CARDS_DIR.glob("*.md")):
+            if p.name in ("_TEMPLATE.md", "README.md"):
+                continue
+            c = parse_card_file(p, scope="local")
+            c["dir_kind"] = c["kind"] or "local"
+            cards.append(c)
+    return cards
+
+
+def resolve_card(cards: list[dict], query: str, expected_kind: str | None = None) -> dict | None:
+    q = query.strip().lower()
+    # Exact id match first
+    for c in cards:
+        if expected_kind and c["kind"] and c["kind"] != expected_kind and c["scope"] != "local":
+            continue
+        if c["id"].lower() == q:
+            return c
+    # Name or partial match
+    for c in cards:
+        if expected_kind and c["kind"] and c["kind"] != expected_kind and c["scope"] != "local":
+            continue
+        if q == c["name"].lower() or q in c["id"].lower() or q in c["name"].lower():
+            return c
+    return None
 
 
 def parse_master_card(text: str) -> dict[str, str]:
@@ -150,24 +282,6 @@ def save_state(work_dir: Path, state: dict) -> None:
     )
 
 
-def find_card_file(directory: Path, query: str) -> Path | None:
-    if not directory.exists():
-        return None
-    direct = directory / f"{query}.md"
-    if direct.exists():
-        return direct
-    q_low = query.lower()
-    for p in sorted(directory.glob("*.md")):
-        if p.name == "_TEMPLATE.md":
-            continue
-        if q_low == p.stem.lower() or q_low in p.stem.lower():
-            return p
-        first_line = p.read_text(encoding="utf-8").splitlines()[0] if p.stat().st_size else ""
-        if q_low in first_line.lower():
-            return p
-    return None
-
-
 def parse_plan_file(plan_path: Path) -> dict:
     text = plan_path.read_text(encoding="utf-8")
     chapter_m = re.search(r"^#\s*章节规划\s*[·|｜-]\s*(.+)$", text, re.MULTILINE)
@@ -197,8 +311,9 @@ def parse_plan_file(plan_path: Path) -> dict:
                 "upstream": split_csv(get_field(r"Upstream(?:\s*承接伏笔/前因)?")),
                 "spawns": split_csv(get_field(r"Spawns(?:\s*触发伏笔/后果)?")),
                 "characters": split_csv(get_field(r"Character(?:s)?")),
+                "techniques": split_csv(get_field(r"Technique(?:s)?")),
                 "styles": split_csv(get_field(r"Style(?:s)?")),
-                "frameworks": split_csv(get_field(r"Framework(?:s)?")),
+                "lexicons": split_csv(get_field(r"Lexicon(?:s)?")),
                 "direction": get_field(r"Direction(?:\s*拍法备注)?"),
             }
         )
@@ -210,7 +325,6 @@ def render_scoped_mermaid(state: dict, chapter: str | None = None, beats: list[d
     chapters = state.get("chapters", [])
     threads = state.get("threads", [])
 
-    # 1. Collapsed trunk of past chapters
     prev_trunk_id = None
     if chapters:
         if len(chapters) > 2:
@@ -232,7 +346,6 @@ def render_scoped_mermaid(state: dict, chapter: str | None = None, beats: list[d
         lines.append('    START["作品起点（大卡基础设定已挂载）"]')
         prev_trunk_id = "START"
 
-    # 2. Only pull upstream threads relevant to current beats (or all active threads if no beats)
     active_threads = [t for t in threads if t.get("status") == "active"]
     referenced_upstream = set()
     if beats:
@@ -248,7 +361,6 @@ def render_scoped_mermaid(state: dict, chapter: str | None = None, beats: list[d
             origin = t.get("origin", "前文")
             lines.append(f'    {tid}(("旧伏笔 · {mermaid_label(name)}｜源自：{mermaid_label(origin)}"))')
 
-    # 3. Expand current chapter beats (pure plot & causality only!)
     if beats:
         ch_title = chapter or "本章"
         lines.append(f'    subgraph CUR["本章展开 · {mermaid_label(ch_title)}"]')
@@ -266,7 +378,6 @@ def render_scoped_mermaid(state: dict, chapter: str | None = None, beats: list[d
         if prev_trunk_id:
             lines.append(f"    {prev_trunk_id} --> {first_bid}")
 
-        # Connect upstream threads & newly spawned threads
         spawn_idx = 0
         for b in beats:
             bid = safe_slug(b["id"])
@@ -307,7 +418,7 @@ def write_master_tree_file(work_dir: Path, state: dict) -> Path:
         m_lines.append(f"    {prev_id} --> {cid}")
         for b_idx, b in enumerate(ch.get("beats", [])):
             bid = f"{cid}_B{b_idx + 1}"
-            m_lines.append(f'    {bid}["{mermaid_label(b.get("id", f"B{b_idx+1}"))} · {mermaid_label(b.get("title", "")[:28])}"]')
+            m_lines.append(f'    {bid}["{mermaid_label(b.get("id", f"B{b_idx + 1}"))} · {mermaid_label(b.get("title", "")[:28])}"]')
             m_lines.append(f"    {cid} --> {bid}")
         prev_id = cid
 
@@ -351,18 +462,19 @@ def write_master_tree_file(work_dir: Path, state: dict) -> Path:
 
     doc += [
         "",
-        "## 三、摄影指导视角与技法历史（防长篇变流水账）",
+        "## 三、摄影指导视角与卡片使用历史（防长篇变流水账）",
         "",
-        "| 章节 | 视角 | Style | Framework | 核心摘要 |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+        "| 章节 | 视角 | Technique | Style | Lexicon | 核心摘要 |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     if chapters:
         for ch in chapters:
+            tq = "、".join(ch.get("techniques", [])) or "-"
             st = "、".join(ch.get("styles", [])) or "-"
-            fw = "、".join(ch.get("frameworks", [])) or "-"
-            doc.append(f"| {ch['chapter']} | {ch.get('perspective', '-')} | {st} | {fw} | {ch['summary']} |")
+            lx = "、".join(ch.get("lexicons", [])) or "-"
+            doc.append(f"| {ch['chapter']} | {ch.get('perspective', '-')} | {tq} | {st} | {lx} | {ch['summary']} |")
     else:
-        doc.append("| - | - | - | - | 尚未记录完稿章节 |")
+        doc.append("| - | - | - | - | - | 尚未记录完稿章节 |")
 
     out_path = work_dir / "全书完整总树.md"
     out_path.write_text("\n".join(doc) + "\n", encoding="utf-8")
@@ -370,6 +482,121 @@ def write_master_tree_file(work_dir: Path, state: dict) -> Path:
 
 
 # -------------------- Subcommands --------------------
+
+def cmd_validate_cards(_args: argparse.Namespace) -> int:
+    errors: list[str] = []
+
+    # 1. Validate SKILL.md frontmatter compliance
+    if SKILL_FILE.exists():
+        raw_skill = SKILL_FILE.read_text(encoding="utf-8")
+        m = FRONTMATTER_RE.match(raw_skill)
+        if not m:
+            errors.append("SKILL.md: 缺少标准 YAML frontmatter")
+        else:
+            smeta = parse_simple_yaml(m.group(1))
+            for k in smeta:
+                if k not in ALLOWED_SKILL_FRONTMATTER_KEYS:
+                    errors.append(f"SKILL.md: 顶层 frontmatter 存在不允许的字段 `{k}`（请移入 metadata）")
+            sname = str(smeta.get("name", ""))
+            if not re.match(r"^[a-z0-9-]+$", sname):
+                errors.append(f"SKILL.md: name `{sname}` 不符合 lowercase-hyphen 规范")
+            if not smeta.get("description"):
+                errors.append("SKILL.md: 缺少 description")
+
+    # 2. Validate cards/
+    cards = discover_all_cards()
+    seen_public_ids: dict[str, Path] = {}
+    required_keys = ["id", "name", "kind", "tags", "author", "license", "summary"]
+
+    for c in cards:
+        rel = c["path"].relative_to(ROOT)
+        if not c["has_frontmatter"]:
+            errors.append(f"{rel}: 缺少 YAML frontmatter")
+            continue
+        meta = c["meta"]
+        for rk in required_keys:
+            val = meta.get(rk)
+            if not val:
+                errors.append(f"{rel}: 缺少必填字段 `{rk}`")
+        cid = str(meta.get("id", ""))
+        if cid and not re.match(r"^[a-z0-9-]+$", cid):
+            errors.append(f"{rel}: id `{cid}` 仅允许小写英文、数字与连字符")
+        if cid and cid != c["path"].stem:
+            errors.append(f"{rel}: id `{cid}` 与文件名 `{c['path'].stem}` 不一致")
+        kind = str(meta.get("kind", ""))
+        if kind not in CARD_DIRS:
+            errors.append(f"{rel}: kind `{kind}` 必须是 technique / style / lexicon 之一")
+        elif c["scope"] == "public" and kind != c["dir_kind"]:
+            errors.append(f"{rel}: kind `{kind}` 与所在目录 `{c['dir_kind']}` 不匹配")
+        if c["scope"] == "public" and cid:
+            if cid in seen_public_ids:
+                errors.append(f"{rel}: 重复的公共卡片 id `{cid}`（已存在于 {seen_public_ids[cid]}）")
+            else:
+                seen_public_ids[cid] = rel
+
+    print(f"== NovelFlow v1.10 规范校验（SKILL.md + {len(cards)} 张卡片）==")
+    if errors:
+        print(f"[FAIL] 发现 {len(errors)} 处规范错误:")
+        for e in errors:
+            print(f"  - {e}")
+        return 1
+    print("[PASS] SKILL.md 元数据与全部卡片规范校验通过。")
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    tag_filter = (args.tag or "").strip().lower()
+    cards = discover_all_cards()
+    if tag_filter:
+        cards = [
+            c
+            for c in cards
+            if any(tag_filter in t.lower() for t in c["tags"])
+            or tag_filter in c["name"].lower()
+            or tag_filter in c["id"].lower()
+        ]
+
+    print("== Base · 公开透明通用底层基座 ==")
+    print(f"  - {BASE_FILE.relative_to(ROOT)} ({'存在' if BASE_FILE.exists() else '缺失'})")
+
+    groups = [
+        ("technique", "Technique · 写作技法与视角卡 (cards/techniques/)"),
+        ("style", "Style · 写作风格卡 (cards/styles/)"),
+        ("lexicon", "Lexicon · 用词语料卡 (cards/lexicons/)"),
+    ]
+    for kind, header in groups:
+        print(f"\n== {header} ==")
+        items = [c for c in cards if c["scope"] == "public" and c["kind"] == kind]
+        if not items:
+            print("  (无匹配卡片)")
+        for c in items:
+            tags_s = ", ".join(c["tags"])
+            print(f"  - {c['id']} ｜ {c['name']} [{tags_s}] ({c['author']}) — {c['summary']}")
+
+    local_items = [c for c in cards if c["scope"] == "local"]
+    print("\n== Local · 作者私有本地卡片 (cards/local/, 已 .gitignore 忽略) ==")
+    if not local_items:
+        print("  (暂无私有卡片，随时放入 cards/local/*.md 即可直接挂载)")
+    for c in local_items:
+        tags_s = ", ".join(c["tags"])
+        print(f"  - {c['id']} ｜ {c['name']} ({c['kind'] or 'local'}) [{tags_s}] — {c['summary']}")
+
+    print("\n== Work · 单文件作品大卡 (works/) ==")
+    w_items = [p for p in sorted(WORKS_DIR.glob("*.md")) if p.name != "_TEMPLATE.md"] if WORKS_DIR.exists() else []
+    if not w_items:
+        print("  (当前仅含空白模板 works/_TEMPLATE.md)")
+    for p in w_items:
+        print(f"  - {p.name}")
+
+    if RUNTIME_WORKS_DIR.exists():
+        print("\n== 已挂载运行作品 (.runtime/works/) ==")
+        dirs = [d for d in sorted(RUNTIME_WORKS_DIR.iterdir()) if d.is_dir()]
+        if not dirs:
+            print("  (暂无)")
+        for d in dirs:
+            print(f"  - {d.name}")
+    return 0
+
 
 def cmd_unpack(args: argparse.Namespace) -> int:
     card_path = Path(args.card).resolve()
@@ -386,7 +613,6 @@ def cmd_unpack(args: argparse.Namespace) -> int:
     (work_dir / "plans").mkdir(parents=True, exist_ok=True)
     char_dir.mkdir(parents=True, exist_ok=True)
 
-    # Clear stale character cards before re-extracting
     for old in char_dir.glob("*.md"):
         old.unlink()
 
@@ -403,7 +629,6 @@ def cmd_unpack(args: argparse.Namespace) -> int:
             cfile.write_text(c["content"] + "\n", encoding="utf-8")
             manifest["characters"].append({"id": c["id"], "title": c["title"]})
 
-    # Merge initial threads from THREADS slot into state.json without losing recorded history
     state = load_state(work_dir, work_id)
     existing_names = {t["name"] for t in state.get("threads", [])}
     for t in parse_threads_md(slots.get("THREADS", "")):
@@ -444,7 +669,7 @@ def cmd_plan_init(args: argparse.Namespace) -> int:
         f"# 章节规划 · {args.chapter}",
         "",
         f"> **作品**：`{args.work}` ｜ **Base 底层基座**：`base/FOUNDATION.md`（常驻生效，不塞入树节点）",
-        "> **使用方式**：上方只看纯净剧情因果树；下方点开任意情节节点即可直接查看或修改 `Character` / `Style` / `Framework` 与拍法，保存后 Agent 读取本文件立刻生效。",
+        "> **使用方式**：上方只看纯净剧情因果树；下方点开任意情节节点即可直接查看或修改 `Character` / `Technique` / `Style` / `Lexicon` 与拍法，保存后 Agent 读取本文件立刻生效。",
         "",
         "## 一、写前纯净剧情分叉树（主干折叠 + 因果连线 + 本章展开）",
         "",
@@ -465,8 +690,9 @@ def cmd_plan_init(args: argparse.Namespace) -> int:
             "- **Upstream 承接伏笔/前因**：无",
             "- **Spawns 触发伏笔/后果**：无",
             f"- **Character**：{default_char}",
+            "- **Technique**：无",
             "- **Style**：无",
-            "- **Framework**：无",
+            "- **Lexicon**：无",
             "- **Direction 拍法备注**：（填写视角、镜头距离、节奏或导演批注）",
             "",
             "</details>",
@@ -519,9 +745,8 @@ def cmd_tree(args: argparse.Namespace) -> int:
 def cmd_assemble(args: argparse.Namespace) -> int:
     sections: list[str] = ["# NovelFlow v1.10 · Agent 精准写作装配包"]
 
-    # 1. Transparent Base Foundation
     if not args.no_base and BASE_FILE.exists():
-        sections.append("## [Base · 公开透明底层基座]\n\n" + BASE_FILE.read_text(encoding="utf-8").strip())
+        sections.append("## [Base · 公开透明通用底层基座]\n\n" + BASE_FILE.read_text(encoding="utf-8").strip())
 
     work_dir = RUNTIME_WORKS_DIR / args.work if args.work else None
     if work_dir and not work_dir.exists():
@@ -532,10 +757,10 @@ def cmd_assemble(args: argparse.Namespace) -> int:
             print(f"[ERROR] 未找到作品 {args.work}，请先运行 unpack 或检查 works/", file=sys.stderr)
             return 1
 
-    # Gather characters / styles / frameworks from plan if provided
     req_chars = split_csv(args.characters)
+    req_techniques = split_csv(args.techniques)
     req_styles = split_csv(args.styles)
-    req_frameworks = split_csv(args.frameworks)
+    req_lexicons = split_csv(args.lexicons)
     selected_beats: list[dict] = []
 
     if args.plan:
@@ -555,14 +780,16 @@ def cmd_assemble(args: argparse.Namespace) -> int:
             for c in b["characters"]:
                 if c not in req_chars:
                     req_chars.append(c)
+            for t in b["techniques"]:
+                if t not in req_techniques:
+                    req_techniques.append(t)
             for s in b["styles"]:
                 if s not in req_styles:
                     req_styles.append(s)
-            for f in b["frameworks"]:
-                if f not in req_frameworks:
-                    req_frameworks.append(f)
+            for lx in b["lexicons"]:
+                if lx not in req_lexicons:
+                    req_lexicons.append(lx)
 
-    # 2. Work foundational slots + Character cards (deduplicated!)
     if work_dir:
         req_slots = [s.strip().upper() for s in args.slots.split(",") if s.strip()] if args.slots else list(DEFAULT_ASSEMBLE_SLOTS)
         if req_chars and "CHARACTERS" in req_slots:
@@ -582,18 +809,17 @@ def cmd_assemble(args: argparse.Namespace) -> int:
                     loaded_chars.add(mp)
                     sections.append(f"## [Character · {mp.stem}]\n\n" + mp.read_text(encoding="utf-8").strip())
 
-        # Cinematographer recent history
         state = load_state(work_dir, args.work)
         recent = state.get("chapters", [])[-5:]
         if recent:
-            hist_lines = ["## [Cinematographer · 近期视角与手法历史（防单一流水账）]", ""]
+            hist_lines = ["## [Cinematographer · 近期视角与卡片使用历史（防流水账）]", ""]
             for ch in recent:
-                st = "、".join(ch.get("styles", [])) or "默认"
-                fw = "、".join(ch.get("frameworks", [])) or "无"
-                hist_lines.append(f"- **{ch['chapter']}**｜视角：{ch.get('perspective', '-')}｜Style：{st}｜Framework：{fw}｜{ch['summary']}")
+                tq = "、".join(ch.get("techniques", [])) or "-"
+                st = "、".join(ch.get("styles", [])) or "-"
+                lx = "、".join(ch.get("lexicons", [])) or "-"
+                hist_lines.append(f"- **{ch['chapter']}**｜视角：{ch.get('perspective', '-')}｜Technique：{tq}｜Style：{st}｜Lexicon：{lx}｜{ch['summary']}")
             sections.append("\n".join(hist_lines))
 
-    # 3. Selected chapter/node plan directive
     if selected_beats:
         beat_lines = ["## [Target Beats · 本次目标情节节点]", ""]
         for b in selected_beats:
@@ -606,29 +832,42 @@ def cmd_assemble(args: argparse.Namespace) -> int:
                 beat_lines.append(f"- **Spawns 触发**：{'、'.join(b['spawns'])}")
             if b["characters"]:
                 beat_lines.append(f"- **Character**：{'、'.join(b['characters'])}")
+            if b["techniques"]:
+                beat_lines.append(f"- **Technique**：{'、'.join(b['techniques'])}")
             if b["styles"]:
                 beat_lines.append(f"- **Style**：{'、'.join(b['styles'])}")
-            if b["frameworks"]:
-                beat_lines.append(f"- **Framework**：{'、'.join(b['frameworks'])}")
+            if b["lexicons"]:
+                beat_lines.append(f"- **Lexicon**：{'、'.join(b['lexicons'])}")
             if b["direction"]:
                 beat_lines.append(f"- **Direction 拍法备注**：{b['direction']}")
             beat_lines.append("")
         sections.append("\n".join(beat_lines).strip())
 
-    # 4. Pluggable Style & Framework cards
-    for st in req_styles:
-        cf = find_card_file(STYLES_DIR, st)
-        if cf:
-            sections.append(f"## [Style · {cf.stem}]\n\n" + cf.read_text(encoding="utf-8").strip())
-        else:
-            print(f"[WARN] 未找到 Style 小卡: {st}（可忽略或新建 styles/{st}.md）", file=sys.stderr)
+    # Resolve & mount Technique / Style / Lexicon cards + conflict check
+    all_cards = discover_all_cards()
+    mounted_cards: list[dict] = []
 
-    for fw in req_frameworks:
-        cf = find_card_file(FRAMEWORKS_DIR, fw)
-        if cf:
-            sections.append(f"## [Framework · {cf.stem}]\n\n" + cf.read_text(encoding="utf-8").strip())
-        else:
-            print(f"[WARN] 未找到 Framework 小卡: {fw}（可忽略或新建 frameworks/{fw}.md）", file=sys.stderr)
+    def mount_group(queries: list[str], kind: str, label: str) -> None:
+        for q in queries:
+            card = resolve_card(all_cards, q, expected_kind=kind)
+            if card:
+                if card not in mounted_cards:
+                    mounted_cards.append(card)
+                    scope_tag = "私有" if card["scope"] == "local" else "开源"
+                    sections.append(f"## [{label} · {card['name']} ({card['id']}, {scope_tag})]\n\n" + card["body"])
+            else:
+                print(f"[WARN] 未找到 {label} 卡片: {q}", file=sys.stderr)
+
+    mount_group(req_techniques, "technique", "Technique")
+    mount_group(req_styles, "style", "Style")
+    mount_group(req_lexicons, "lexicon", "Lexicon")
+
+    # Conflict warning
+    mounted_ids_and_names = {c["id"].lower() for c in mounted_cards} | {c["name"].lower() for c in mounted_cards}
+    for c in mounted_cards:
+        for conf in c["conflicts_with"]:
+            if conf.lower() in mounted_ids_and_names:
+                print(f"[WARN] 卡片冲突提示: `{c['id']}` ({c['name']}) 声明与 `{conf}` 冲突，请确认是否同节混用。", file=sys.stderr)
 
     output = "\n\n---\n\n".join(sections) + "\n"
     if args.out:
@@ -662,13 +901,13 @@ def cmd_strip(args: argparse.Namespace) -> int:
         out_p = Path(args.out).resolve()
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_p.write_text(result, encoding="utf-8")
-        print(f"[OK] 已脱壳输出纯净定稿: {out_p} ({len(re.sub(r'\s+', '', result))} 非空字符)")
+        print(f"[OK] 已按约定标记清除审稿标并输出纯净定稿: {out_p} ({len(re.sub(r'\s+', '', result))} 非空字符)")
     else:
         print(result)
     return 0
 
 
-def load_banned_words(work_id: str | None) -> list[str]:
+def load_banned_words(work_id: str | None, lexicon_queries: list[str]) -> list[str]:
     words: list[str] = []
     if BASE_FILE.exists():
         m = AUDIT_BANNED_BLOCK_RE.search(BASE_FILE.read_text(encoding="utf-8"))
@@ -677,6 +916,19 @@ def load_banned_words(work_id: str | None) -> list[str]:
                 w = ln.strip().lstrip("-*").strip()
                 if w:
                     words.append(w)
+
+    if lexicon_queries:
+        all_cards = discover_all_cards()
+        for q in lexicon_queries:
+            card = resolve_card(all_cards, q, expected_kind="lexicon")
+            if card:
+                lm = LEXICON_BANNED_BLOCK_RE.search(card["raw"])
+                if lm:
+                    for ln in lm.group(1).splitlines():
+                        w = ln.strip().lstrip("-*").strip()
+                        if w and not w.startswith("示例"):
+                            words.append(w)
+
     if work_id:
         anchors = RUNTIME_WORKS_DIR / work_id / "anchors.md"
         if anchors.exists():
@@ -693,33 +945,43 @@ def cmd_audit(args: argparse.Namespace) -> int:
         print(f"[ERROR] 找不到待检正文: {src}", file=sys.stderr)
         return 1
 
+    lexicon_queries = split_csv(args.lexicons)
+    if args.plan:
+        plan_p = Path(args.plan).resolve()
+        if plan_p.exists():
+            for b in parse_plan_file(plan_p)["beats"]:
+                for lx in b["lexicons"]:
+                    if lx not in lexicon_queries:
+                        lexicon_queries.append(lx)
+
     text = src.read_text(encoding="utf-8")
     lines = text.splitlines()
     no_ws = len(re.sub(r"\s+", "", text))
     hanzi = len(re.findall(r"[\u4e00-\u9fff]", text))
-    banned = load_banned_words(args.work)
+    banned = load_banned_words(args.work, lexicon_queries)
 
     issues: list[str] = []
     for idx, ln in enumerate(lines, start=1):
         for w in banned:
             if w in ln:
-                issues.append(f"L{idx}: 命中禁词 `{w}`")
+                issues.append(f"L{idx}: 命中规则禁词 `{w}`")
         if re.search(r"@BEAT:|[\[【]审稿标", ln):
-            issues.append(f"L{idx}: 残留审稿标注（定稿前请先运行 strip 脱壳）")
+            issues.append(f"L{idx}: 残留审稿标注（定稿前请运行 strip 清除）")
         if not ln.lstrip().startswith("#") and re.search(r"第[一二三四五六七八九十百千0-9]+[章幕节]", ln):
             issues.append(f"L{idx}: 正文疑似出现元叙事章回编号 -> {ln.strip()[:30]}")
 
     simile_hits = re.findall(r"(?:像[^，。！？\n]{1,16}(?:一样|似的|般)|仿佛)", text)
 
-    print(f"== NovelFlow v1.10 出稿扫雷报告: {src.name} ==")
+    print(f"== NovelFlow v1.10 确定性检查 / 扫雷辅助报告: {src.name} ==")
     print(f"字数统计: {no_ws} 非空字符（纯汉字 {hanzi} 字）")
-    print(f"比喻密度（像…一样/仿佛）: {len(simile_hits)} 处")
+    print(f"加载规则禁词数: {len(banned)} 条（基座 + 语料卡 {len(lexicon_queries)} 张 + 大卡私有）")
+    print(f"比喻密度统计（像…一样/仿佛）: {len(simile_hits)} 处（仅供参考，非语义审美判定）")
     if issues:
-        print(f"[WARN] 发现 {len(issues)} 处问题:")
+        print(f"[WARN] 发现 {len(issues)} 处确定性问题:")
         for item in issues:
             print(f"  - {item}")
         return 2
-    print("[PASS] 禁词、元叙事编号与审稿标残留检查全部通过。")
+    print("[PASS] 规则禁词、元叙事编号与审稿标残留检查通过。")
     return 0
 
 
@@ -731,21 +993,34 @@ def cmd_record(args: argparse.Namespace) -> int:
 
     state = load_state(work_dir, args.work)
     beats = []
+    plan_techniques: list[str] = []
+    plan_styles: list[str] = []
+    plan_lexicons: list[str] = []
     if args.plan:
         parsed = parse_plan_file(Path(args.plan).resolve())
         beats = [{"id": b["id"], "title": b["title"]} for b in parsed["beats"]]
+        for b in parsed["beats"]:
+            for t in b["techniques"]:
+                if t not in plan_techniques:
+                    plan_techniques.append(t)
+            for s in b["styles"]:
+                if s not in plan_styles:
+                    plan_styles.append(s)
+            for lx in b["lexicons"]:
+                if lx not in plan_lexicons:
+                    plan_lexicons.append(lx)
 
     entry = {
         "chapter": args.chapter,
         "summary": args.summary.strip(),
         "perspective": args.perspective.strip() or "默认视角",
-        "styles": split_csv(args.styles),
-        "frameworks": split_csv(args.frameworks),
+        "techniques": split_csv(args.techniques) or plan_techniques,
+        "styles": split_csv(args.styles) or plan_styles,
+        "lexicons": split_csv(args.lexicons) or plan_lexicons,
         "beats": beats,
         "recorded_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
 
-    # Replace if same chapter already recorded, else append
     chapters = state.setdefault("chapters", [])
     replaced = False
     for idx, ch in enumerate(chapters):
@@ -756,7 +1031,6 @@ def cmd_record(args: argparse.Namespace) -> int:
     if not replaced:
         chapters.append(entry)
 
-    # Update threads ledger
     threads = state.setdefault("threads", [])
     for new_t in split_csv(args.add_thread):
         if not any(t["name"] == new_t for t in threads):
@@ -768,7 +1042,6 @@ def cmd_record(args: argparse.Namespace) -> int:
 
     save_state(work_dir, state)
 
-    # Sync THREADS & TIMELINE slots so `pack` writes updated state back to Master Work Card
     thread_lines = ["## 活跃伏笔与支线账本（`- [ ]` 活跃中 / `- [x]` 已回收）"]
     for t in threads:
         mark = "x" if t.get("status") == "resolved" else " "
@@ -802,7 +1075,6 @@ def cmd_pack(args: argparse.Namespace) -> int:
     if header_file.exists():
         parts.append(header_file.read_text(encoding="utf-8").strip())
 
-    # Only pack standard slots plus any custom slots declared in manifest.json
     allowed_slots = set(SLOT_ORDER)
     manifest_file = work_dir / "manifest.json"
     if manifest_file.exists():
@@ -810,11 +1082,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         for item in manifest_data.get("slots", []):
             allowed_slots.add(str(item.get("name", "")).upper())
 
-    existing = {
-        p.stem.upper(): p
-        for p in work_dir.glob("*.md")
-        if p.stem.upper() in allowed_slots
-    }
+    existing = {p.stem.upper(): p for p in work_dir.glob("*.md") if p.stem.upper() in allowed_slots}
     ordered = [s for s in SLOT_ORDER if s in existing] + [s for s in sorted(existing) if s not in SLOT_ORDER]
 
     for name in ordered:
@@ -828,39 +1096,16 @@ def cmd_pack(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_list(_args: argparse.Namespace) -> int:
-    print("== Base: 公开透明底层基座 ==")
-    print(f"  - {BASE_FILE.relative_to(ROOT)} ({'存在' if BASE_FILE.exists() else '缺失'})")
-
-    def show_dir(label: str, d: Path) -> None:
-        print(f"\n== {label} ==")
-        items = [p for p in sorted(d.glob("*.md")) if p.name != "_TEMPLATE.md"] if d.exists() else []
-        if not items:
-            print("  (当前为空，可按 _TEMPLATE.md 按需插卡)")
-        for p in items:
-            h1 = next((ln[2:].strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("# ")), p.stem)
-            print(f"  - {p.stem} ｜ {h1}")
-
-    show_dir("Style · 可插拔视角/节奏小卡 (styles/)", STYLES_DIR)
-    show_dir("Framework · 可插拔结构/氛围小卡 (frameworks/)", FRAMEWORKS_DIR)
-    show_dir("Work · 单文件作品大卡 (works/)", WORKS_DIR)
-
-    if RUNTIME_WORKS_DIR.exists():
-        print("\n== 已挂载运行作品 (.runtime/works/) ==")
-        dirs = [d for d in sorted(RUNTIME_WORKS_DIR.iterdir()) if d.is_dir()]
-        if not dirs:
-            print("  (暂无)")
-        for d in dirs:
-            print(f"  - {d.name}")
-    return 0
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser(description="NovelFlow v1.10 长篇小说创作与剧情树引擎")
+    parser = argparse.ArgumentParser(description="NovelFlow v1.10 开源卡片模组与剧情树引擎")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_ls = sub.add_parser("list", help="列出公开基座、小卡与已挂载作品")
+    p_ls = sub.add_parser("list", help="列出公开基座、开源卡片、私有本地卡与作品")
+    p_ls.add_argument("--tag", default="", help="可选：按标签或关键词过滤卡片")
     p_ls.set_defaults(func=cmd_list)
+
+    p_val = sub.add_parser("validate-cards", help="校验 SKILL.md 元数据与全部卡片的 YAML 规范")
+    p_val.set_defaults(func=cmd_validate_cards)
 
     p_unp = sub.add_parser("unpack", help="拆解单文件作品大卡并挂载 Character 小卡与伏笔账本")
     p_unp.add_argument("card", help="单文件作品大卡 .md 路径")
@@ -880,38 +1125,42 @@ def main() -> int:
     p_tr.add_argument("--out", help="可选：写入指定文件")
     p_tr.set_defaults(func=cmd_tree)
 
-    p_asm = sub.add_parser("assemble", help="将公开基座 + 大卡基础设定 + 登场 Character + 节点小卡拼装给 Agent")
+    p_asm = sub.add_parser("assemble", help="将公开基座 + 大卡设定 + 登场 Character + 挂载卡片拼装给 Agent")
     p_asm.add_argument("--work", help="作品 ID")
-    p_asm.add_argument("--plan", help="可选：章节规划单路径（自动提取各节 Character/Style/Framework）")
+    p_asm.add_argument("--plan", help="可选：章节规划单路径")
     p_asm.add_argument("--node", help="可选：仅装配单个情节节点（用于局部重拍，如 B2）")
     p_asm.add_argument("--slots", default="", help="可选：指定大卡槽位，逗号分隔")
     p_asm.add_argument("--characters", default="", help="可选：额外指定登场 Character")
-    p_asm.add_argument("--styles", default="", help="可选：额外指定 Style 小卡")
-    p_asm.add_argument("--frameworks", default="", help="可选：额外指定 Framework 小卡")
+    p_asm.add_argument("--techniques", default="", help="可选：额外指定 Technique 卡")
+    p_asm.add_argument("--styles", default="", help="可选：额外指定 Style 卡")
+    p_asm.add_argument("--lexicons", default="", help="可选：额外指定 Lexicon 语料卡")
     p_asm.add_argument("--no-base", action="store_true", help="不加载 base/FOUNDATION.md")
     p_asm.add_argument("--out", help="可选：输出到指定文件")
     p_asm.set_defaults(func=cmd_assemble)
 
-    p_st = sub.add_parser("strip", help="将带审稿标注的草稿一键脱壳为纯净定稿正文")
+    p_st = sub.add_parser("strip", help="按约定标记清除审稿标，输出纯净定稿正文")
     p_st.add_argument("draft", help="审稿稿文件路径")
     p_st.add_argument("--out", help="可选：纯净定稿输出路径")
     p_st.set_defaults(func=cmd_strip)
 
-    p_au = sub.add_parser("audit", help="按基座与大卡禁词自动扫雷检查正文")
+    p_au = sub.add_parser("audit", help="确定性检查 / 扫雷辅助（规则禁词、元叙事编号、审稿标与比喻密度统计）")
     p_au.add_argument("draft", help="待检查正文路径")
     p_au.add_argument("--work", help="可选：作品 ID（同时加载本书私有禁词表）")
+    p_au.add_argument("--plan", help="可选：关联规划单自动加载该章挂载的 Lexicon 语料卡禁词")
+    p_au.add_argument("--lexicons", default="", help="可选：额外指定 Lexicon 语料卡")
     p_au.set_defaults(func=cmd_audit)
 
-    p_rec = sub.add_parser("record", help="写后记录本章实际摘要、视角手法与伏笔流转，并同步全书总树")
+    p_rec = sub.add_parser("record", help="写后记录本章实际摘要、视角、已用卡片与伏笔流转，同步全书总树")
     p_rec.add_argument("--work", required=True, help="作品 ID")
     p_rec.add_argument("--chapter", required=True, help="章节名称")
     p_rec.add_argument("--summary", required=True, help="本章实际发生摘要")
-    p_rec.add_argument("--perspective", default="", help="本章主要视角（如 第一人称 / 第三人称）")
-    p_rec.add_argument("--styles", default="", help="本章使用的 Style 小卡")
-    p_rec.add_argument("--frameworks", default="", help="本章使用的 Framework 小卡")
+    p_rec.add_argument("--perspective", default="", help="本章主要视角")
+    p_rec.add_argument("--techniques", default="", help="本章使用的 Technique 卡")
+    p_rec.add_argument("--styles", default="", help="本章使用的 Style 卡")
+    p_rec.add_argument("--lexicons", default="", help="本章使用的 Lexicon 语料卡")
     p_rec.add_argument("--add-thread", default="", help="新埋伏笔（逗号分隔）")
     p_rec.add_argument("--resolve-thread", default="", help="已收伏笔（逗号分隔）")
-    p_rec.add_argument("--plan", help="可选：关联规划单同步节点列表")
+    p_rec.add_argument("--plan", help="可选：关联规划单同步节点与卡片列表")
     p_rec.set_defaults(func=cmd_record)
 
     p_pk = sub.add_parser("pack", help="将更新后的运行槽位反向写回单文件作品大卡")

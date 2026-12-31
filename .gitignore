@@ -2,11 +2,15 @@
 works/*
 !works/_TEMPLATE.md
 
+# Ignore author's private local style/technique/lexicon cards
+cards/local/*
+!cards/local/README.md
+
 # Ignore runtime slots, chapter plans, generated trees, and local state
 .runtime/
 workflows/*.local.json
 
-# Ignore local deliberation/decision drafts (never leak personal design chat logs)
+# Ignore local deliberation/decision drafts
 docs/decisions-*.md
 
 # Extra safety net: never leak private novel files into the public repo
@@ -16,6 +20,10 @@ docs/decisions-*.md
 *间章*
 *圣诞特别篇*
 *番外*
+
+# Always track curated public quickstart examples
+!examples/
+!examples/**
 
 # Python & OS clutter
 __pycache__/

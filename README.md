@@ -1,77 +1,98 @@
-# NovelFlow v1.10 · 长篇小说创作 Skill 与剧情树引擎
+# NovelFlow v1.10 · 开源长篇小说卡片模组与剧情树 Skill
 
-一套**全程在 Agent 内一体化运转**的长篇小说创作系统。核心理念：**情节永远在先，技法永远匹配情节；基础设定装在大卡里喂给 Agent，纯净剧情分叉树画给作者掌控全局。**
-
-> 本版本为 **v1.10** 全新基线版本：彻底移除脱离 Agent 的外部网页工作台与僵化旧小卡，改由**公开透明可改写的底层基座 + 单文件作品大卡 + 写前/写后联动剧情树 + 本地可折叠规划单**组成完整闭环。
+> **核心理念**：情节永远在先，技法永远匹配情节。所有技法本质上是**作者看世界的不同方式**。
+> **架构分工**：**作品大卡给 Agent**（牢记设定与人物不吃书），**纯净剧情树给导演**（每章写前写后掌控因果与伏笔），**开源卡片模组按需插拔**（随时切换视角、风格与语料，告别长篇单一流水账）。
 
 ---
 
-## 目录结构
+## 5 分钟看懂前后差别：传统长提示词 vs NovelFlow
+
+| 维度 | 传统单文档“超级提示词” | NovelFlow v1.10 |
+| :--- | :--- | :--- |
+| **写前掌控** | 直接把大纲丢给 AI 开盲盒，写歪了整章返工 | 每章写前必出**纯净 Mermaid 剧情分叉树**（只看情节因果与伏笔），点开 `<details>` 节点可直改拍法 |
+| **长篇防流水账** | 越写越同质化，全书同一种腔调和视角 | 摄影指导追踪近期视角/卡片历史，按情节自动建议切换 `Technique` / `Style` / `Lexicon` |
+| **大卡与人物绑定** | 设定文档动辄数万字全塞上下文，规则互相打架 | 单文件作品大卡自动拆槽，`assemble --node B3` 只注入本节登场 `Character` 与对应卡片 |
+| **底层规则透明度** | 隐藏提示词黑盒，不知道给作者埋了什么坑 | `base/FOUNDATION.md` 100% 公开透明、去流派偏见，随时可改成你自己的基座 |
+| **开源生态扩展** | 提示词绑死个人习惯，他人无法复用 | `cards/{techniques,styles,lexicons}` 标准化模组，欢迎社区作者 PR 共享；`cards/local/` 保护私有风格卡 |
+
+👉 **直接看真实生成的完整首秀示例**：[examples/quickstart/](examples/quickstart/README.md)（含微型作品大卡、写前可折叠规划树、真实装配输出与写后总账）。
+
+---
+
+## 开源卡片模组社区（欢迎 PR 投稿！）
+
+NovelFlow 鼓励不同题材与流派的作者共建开源写作卡片模组库，同时也支持你把个人私房风格卡留在本地隔离使用：
 
 ```text
-.
-├── base/
-│   └── FOUNDATION.md      # 公开透明、可自由改写的 Skill 底层基座（零暗箱、零埋坑）
-├── works/
-│   └── _TEMPLATE.md       # 单文件作品大卡标准模板（世界观/红线/Character/脉络/伏笔/锚点）
-├── styles/
-│   └── _TEMPLATE.md       # 可插拔 Style（视角/笔法/节奏密度）小卡模板
-├── frameworks/
-│   └── _TEMPLATE.md       # 可插拔 Framework（叙事结构/氛围/关系博弈）小卡模板
-├── scripts/
-│   └── novelflow.py       # 零依赖 Python 引擎（拆槽/规划单/树图/装配/脱壳/扫雷/回写）
-├── SKILL.md               # Agent 协作协议（v1.10）
-└── .gitignore             # 严格隔离所有私人小说大卡、正文与本地运行时文件
+cards/
+├── SPEC.md             # 统一 YAML 元数据规范与冲突声明机制
+├── techniques/         # 写作技法与视角卡（如 objective-lens 客观外视角）
+├── styles/             # 写作风格卡（如 sparse-white-sketch 冷硬白描）
+├── lexicons/           # 用词语料卡（如 modern-urban-everyday 现代都市日常语料）
+└── local/              # 【.gitignore 忽略】放你自己的私有风格卡，打磨好随时转公开 PR
 ```
 
----
-
-## 核心特性
-
-1. **公开透明的底层基座（`base/FOUNDATION.md`）**
-   - 所有默认写作底线、防越权规则、角色发言三重 IF、出稿扫雷词表全部明文写出，使用者可逐条审阅，也可以直接修改变成自己的专属 Skill。
-   - 底层基座默认在后台常驻生效，不塞进剧情树刷屏。
-2. **大卡给 Agent，树图给导演**
-   - **作品大卡（`works/`）**：一本书维护一个单文件大卡，内置世界观、红线、人物设定（`Character`）、连贯脉络与活跃伏笔，拆槽后直接挂载喂给 Agent，防止跨章失忆吃书。
-   - **写前 / 写后双树图**：每章写前与写后均生成「主干折叠 + 因果连线 + 本章展开」的纯净 Mermaid 剧情分叉树（只看情节因果与伏笔影响），同时自动维护一份「全书完整总树.md」随时检索。
-   - **可折叠节点直连修改**：本地章节规划单使用原生 `<details>` 折叠每个情节挂了什么 `Character` / `Style` / `Framework` 与拍法；你在编辑器里点开改完保存，Agent 立即读取同一文件执行。
-3. **摄影指导 + 双节奏 + 一键脱壳与扫雷**
-   - 自动记录近期章节用过的视角与节奏，避免长篇写成单一流水账，按情节主动建议切换拍法；
-   - 支持逐节探索推进与整章直出 + 单节局部重拍；
-   - 审稿版清晰标出每节拍法切换，定稿用 `strip` 一键脱壳为纯净正文，并用 `audit` 自动扫雷。
+- 想知道怎么把你自己的写作方法、风格或用词语料做成标准卡片并提 PR？查看 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [cards/SPEC.md](cards/SPEC.md)。
+- 想从优秀文本中合规提炼观察视角与语料规律（严禁搬运版权原文）？查看 [references/card-extraction.md](references/card-extraction.md)。
 
 ---
 
-## 双仓库隐私隔离
+## 安装与目录对齐
 
-本公共仓库已通过 `.gitignore` 严格忽略所有私人作品文件（`works/*` 中仅追踪 `works/_TEMPLATE.md`，并忽略 `.runtime/` 及私人章节/决策草稿）：
-- 本地使用时，直接把你的私人作品大卡放进 `works/` 即可拆槽运行；
-- 推送本公共仓库时不会泄露任何私人小说设定与正文。
-
----
-
-## 快速上手（零外部依赖，支持 Windows / macOS / Linux）
+为兼容支持 Agent Skills 规范的各类客户端（要求 Skill 目录名与 `SKILL.md` 中的 `name: novel-writer` 一致），推荐克隆为 `novel-writer` 目录：
 
 ```bash
-# 1) 查看当前基座、小卡与作品
-python scripts/novelflow.py list
+git clone https://github.com/clattss/novel-writer-skill.git novel-writer
+```
 
-# 2) 把单文件作品大卡拆入运行卡槽（自动提取全部 Character 小卡与活跃伏笔）
+零第三方依赖（仅需 Python 3.10+），支持 Windows / macOS / Linux。
+
+---
+
+## 核心工作流速查
+
+```bash
+# 1. 校验 SKILL.md 元数据与全部开源/本地卡片规范
+python scripts/novelflow.py validate-cards
+
+# 2. 查看公开基座、开源卡片与私有本地卡（支持按标签筛选）
+python scripts/novelflow.py list [--tag 现代]
+
+# 3. 拆解单文件作品大卡（基础设定槽 + 独立 Character 小卡 + 伏笔账本）
 python scripts/novelflow.py unpack works/你的书名_作品大卡.md --work 你的书名
 
-# 3) 生成本章可折叠规划单（内含纯净写前剧情树骨架 + 各节点可展开挂卡区）
+# 4. 生成写前纯净剧情树与 <details> 可折叠节点规划单（编辑器直接改完保存即生效）
 python scripts/novelflow.py plan-init --work 你的书名 --chapter 第1章
 
-# 4) 按规划单（或指定单个节点局部重拍）精准装配 Agent 上下文
-python scripts/novelflow.py assemble --work 你的书名 --plan .runtime/works/你的书名/plans/第1章.md
+# 5. 按规划单（或指定单节 --node B2 局部重拍）装配给 Agent
 python scripts/novelflow.py assemble --work 你的书名 --plan .runtime/works/你的书名/plans/第1章.md --node B2
 
-# 5) 审稿版一键脱壳成纯净定稿正文 + 自动扫雷
+# 6. 按约定标记清除审稿标（strip）+ 确定性检查 / 扫雷辅助（audit，非语义级替代）
 python scripts/novelflow.py strip draft.md --out clean.md
-python scripts/novelflow.py audit clean.md --work 你的书名
+python scripts/novelflow.py audit clean.md --work 你的书名 --plan .runtime/works/你的书名/plans/第1章.md
 
-# 6) 写后记录本章落笔状态并刷新全书剧情树，必要时反向打包回单文件大卡
-python scripts/novelflow.py record --work 你的书名 --chapter 第1章 --summary "本章实际推进摘要" --perspective "第一人称" --add-thread "新埋伏笔名"
+# 7. 写后记录本章实际落笔状态、刷新全书总树，必要时反向打包回单文件大卡
+python scripts/novelflow.py record --work 你的书名 --chapter 第1章 --summary "实际推进摘要" --perspective "第一人称"
 python scripts/novelflow.py tree --work 你的书名 --chapter 第1章
 python scripts/novelflow.py pack 你的书名 --out works/你的书名_作品大卡.md
 ```
+
+> **工具能力边界说明**：`audit` 属于**确定性检查 / 扫雷辅助**（规则禁词匹配、元叙事编号检查、审稿标残留与比喻密度统计），不替代人类或 Agent 的语义级审美判断；`strip` 仅按约定格式删除审稿标，不改写正文。
+
+---
+
+## 仓库目录结构与隐私隔离
+
+```text
+.
+├── SKILL.md               # 纯粹的 Agent 写作工作协议（符合 Agent Skills frontmatter 规范）
+├── base/FOUNDATION.md     # 公开透明、去流派偏见的通用底层基座
+├── cards/                 # 开源卡片模组库（techniques / styles / lexicons）+ 私有 local/
+├── references/            # 下沉操作参考（CLI 与树图细则、合规提炼制卡流程）
+├── examples/quickstart/   # 5 分钟快速上手完整脱敏示例
+├── works/_TEMPLATE.md     # 单文件作品大卡标准模板（私人作品大卡已被 .gitignore 忽略）
+├── scripts/novelflow.py   # 零依赖引擎脚本
+└── CONTRIBUTING.md        # 开源卡片社区投稿指南
+```
+
+`.gitignore` 已严格忽略 `works/*`（仅保留 `_TEMPLATE.md`）、`cards/local/*`（仅保留说明）、`.runtime/` 及私人章节与决策草稿，可放心将公共引擎与你的私人小说仓库完全隔离。
